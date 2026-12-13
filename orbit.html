@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit — where next?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>🌍</text></svg>">
+<script src="vendor/globe.gl.min.js" defer></script>
+<style>
+/* smooth cross-document transition to/from the picker & country map (Chrome
+   View Transitions API; instant navigation on other browsers) */
+@view-transition{ navigation:auto }
+::view-transition-old(root){ animation:vtOut .28s ease both }
+::view-transition-new(root){ animation:vtIn .34s ease both }
+@keyframes vtOut{ to{ opacity:0; transform:scale(.986) } }
+@keyframes vtIn{ from{ opacity:0; transform:scale(1.012) } }
+@media (prefers-reduced-motion: reduce){
+  ::view-transition-old(root),::view-transition-new(root){ animation:none }
+}
+:root{
+  --ink:#eef1f6; --mut:#9aa6b6; --mut2:#5d6a7c;
+  --mint:#6ee7c8; --gold:#ffd66e; --red:#ff7b72; --steel:#5b7aa8;
+  --card:rgba(10,15,26,.90); --line:rgba(255,255,255,.08);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{
+  font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  color:var(--ink);background:radial-gradient(1400px 900px at 50% 38%,#0d1526 0%,#080c16 55%,#05070d 100%);
+  font-size:14px;-webkit-font-smoothing:antialiased;
+}
+button{font:inherit;cursor:pointer;color:inherit}
+a{color:var(--mint);text-decoration:none}
+a:hover{text-decoration:underline}
+::-webkit-scrollbar{width:8px}
+::-webkit-scrollbar-thumb{background:#26314a;border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* star field (static, cheap) */
+#stars{position:fixed;inset:0;pointer-events:none;opacity:.7}
+#stars i{position:absolute;width:2px;height:2px;border-radius:50%;background:#cfe2ff}
+#stars i.tw{animation:twinkle 4s ease-in-out infinite alternate}
+@keyframes twinkle{from{opacity:.15}to{opacity:.85}}
+
+/* the globe fills everything (fades in once ready) */
+#globe{position:fixed;inset:0;opacity:0;transition:opacity 1.1s ease}
+body.revealed #globe{opacity:1}
+#globe canvas{outline:none}
+
+/* mood chips */
+.moodrow{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:18;display:flex;
+  gap:6px;flex-wrap:wrap;justify-content:center;max-width:760px}
+.chip{background:rgba(10,15,26,.78);border:1px solid var(--line);border-radius:16px;
+  padding:5px 12px;font-size:12px;color:var(--mut)}
+.chip:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+.chip.on{background:rgba(110,231,200,.16);border-color:rgba(110,231,200,.55);color:var(--mint);font-weight:600}
+
+/* flags in list rows */
+.rowflag{width:20px;height:13px;object-fit:cover;border-radius:2.5px;flex:none;opacity:.9}
+
+/* legend + one-time hint */
+.lg{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 4px 0 10px;vertical-align:1px}
+#hint{position:fixed;bottom:58px;left:50%;transform:translateX(-50%);z-index:35;
+  background:rgba(10,15,26,.92);border:1px solid var(--line);border-radius:14px;padding:10px 18px;
+  font-size:13px;color:var(--mut);opacity:0;transition:opacity .6s;pointer-events:none}
+#hint.show{opacity:1}
+@media (prefers-reduced-motion: reduce){ #stars i.tw{animation:none} #globe{transition:none} }
+/* ?shot=1 — deterministic screenshots (headless verification): no fades */
+html.noanim *{transition:none !important;animation:none !important}
+
+/* ---------- top bar ---------- */
+.top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:14px;
+  padding:16px 22px;z-index:20;pointer-events:none}
+.top>*{pointer-events:auto}
+.brand{display:flex;flex-direction:column;line-height:1.1}
+.brand b{font-size:20px;font-weight:700;letter-spacing:.02em}
+.brand span{font-size:11.5px;color:var(--mut)}
+.monthbar{display:flex;gap:3px;margin:0 auto;background:var(--card);border:1px solid var(--line);
+  border-radius:22px;padding:5px}
+.monthbar button{width:38px;height:30px;border:0;background:transparent;border-radius:14px;
+  color:var(--mut);font-size:11px;font-weight:600;position:relative;letter-spacing:.01em}
+.monthbar button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+.monthbar button.on{background:var(--mint);color:#06281f}
+.monthbar button.nowdot::after{content:"";position:absolute;bottom:3px;left:50%;transform:translateX(-50%);
+  width:3.5px;height:3.5px;border-radius:50%;background:var(--gold)}
+.monthbar button.on.nowdot::after{background:#06281f}
+.tbtn{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:8px 16px;
+  font-size:13px;color:var(--ink);display:flex;align-items:center;gap:7px}
+.tbtn:hover{border-color:rgba(255,255,255,.22)}
+.tbtn.on{background:var(--mint);color:#06281f;border-color:transparent;font-weight:600}
+
+/* ---------- left panel: picks ---------- */
+.picks{position:fixed;left:22px;top:86px;width:264px;z-index:15;background:var(--card);
+  border:1px solid var(--line);border-radius:18px;padding:16px 14px 12px;
+  box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.picks h2{font-size:12px;font-weight:600;color:var(--mut);letter-spacing:.06em;margin:0 4px 10px;
+  text-transform:uppercase}
+.picks h2 b{color:var(--ink)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 8px;border-radius:12px;cursor:pointer;
+  border:1px solid transparent}
+.prow:hover{background:rgba(255,255,255,.05)}
+.prow.sel{border-color:rgba(110,231,200,.5);background:rgba(110,231,200,.07)}
+.prow .rk{width:20px;text-align:center;font-size:15px;font-weight:700;color:var(--mut2)}
+.prow:first-of-type .rk{color:var(--gold)}
+.prow .nm{flex:1;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow .nm small{display:block;font-weight:400;font-size:11px;color:var(--mut)}
+.scorechip{min-width:36px;text-align:center;font-size:12.5px;font-weight:700;border-radius:10px;
+  padding:3px 7px;background:rgba(110,231,200,.12);color:var(--mint)}
+.scorechip.gold{background:rgba(255,214,110,.14);color:var(--gold)}
+.scorechip.dim{background:rgba(255,255,255,.06);color:var(--mut)}
+.scorechip.bad{background:rgba(255,123,114,.12);color:var(--red)}
+.stat-ic{font-size:12px;width:14px;text-align:center}
+.showall{width:100%;margin-top:8px;background:transparent;border:0;color:var(--mut);font-size:12px;
+  padding:7px;border-radius:10px}
+.showall:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.alllist{max-height:46vh;overflow-y:auto;margin-top:6px;display:none;padding-right:2px}
+.picks.expanded .alllist{display:block}
+.searchwrap{display:none;margin:4px 4px 8px}
+.picks.expanded .searchwrap{display:block}
+.searchwrap input{width:100%;background:rgba(255,255,255,.05);border:1px solid var(--line);
+  border-radius:10px;padding:8px 12px;color:var(--ink);font:inherit;font-size:13px}
+.searchwrap input:focus{outline:none;border-color:rgba(110,231,200,.45)}
+.grph{font-size:10.5px;color:var(--mut2);letter-spacing:.08em;text-transform:uppercase;margin:10px 8px 4px}
+
+/* ---------- detail card ---------- */
+.card{position:fixed;right:22px;top:86px;bottom:60px;width:374px;z-index:25;background:var(--card);
+  border:1px solid var(--line);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;
+  box-shadow:0 24px 80px rgba(0,0,0,.55);
+  transform:translateX(420px);opacity:0;transition:transform .35s cubic-bezier(.2,.8,.25,1),opacity .3s}
+.card.open{transform:none;opacity:1}
+.card-scroll{overflow-y:auto;flex:1}
+.heroimg{position:relative;height:200px;background:#101624;flex:none}
+.heroimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .8s}
+.heroimg img.show{opacity:1}
+.heroimg .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,8,14,.18) 0%,transparent 40%,rgba(7,10,18,.88) 100%)}
+.heroimg .title{position:absolute;left:16px;right:16px;bottom:12px;display:flex;align-items:center;gap:10px}
+.heroimg .title img{position:static;width:26px;height:auto;border-radius:4px;opacity:1;flex:none}
+.heroimg .title h1{font-size:24px;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+.heroimg .title small{display:block;font-size:11.5px;font-weight:400;color:#cfd8e6}
+.heroimg .credit{position:absolute;right:10px;top:10px;font-size:9.5px;color:rgba(255,255,255,.75);
+  background:rgba(5,8,14,.45);padding:3px 8px;border-radius:8px}
+.xclose{position:absolute;left:10px;top:10px;width:30px;height:30px;border-radius:50%;border:0;
+  background:rgba(5,8,14,.55);color:#fff;font-size:14px;z-index:2}
+.xclose:hover{background:rgba(5,8,14,.85)}
+.sec{padding:14px 18px;border-top:1px solid rgba(255,255,255,.05)}
+.sec:first-of-type{border-top:0}
+.matchrow{display:flex;align-items:center;gap:14px}
+.ring{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;flex:none;
+  font-size:19px;font-weight:700}
+.ring span{background:#0a0f1a;width:50px;height:50px;border-radius:50%;display:grid;place-items:center}
+.verdict{flex:1}
+.verdict b{font-size:15.5px;display:block}
+.verdict small{color:var(--mut);font-size:12.5px;line-height:1.45;display:block;margin-top:2px}
+.mbars{display:flex;gap:4px;align-items:flex-end;height:46px;margin-top:12px}
+.mb{flex:1;display:flex;flex-direction:column;gap:4px;align-items:center;cursor:pointer;border:0;background:none;padding:0}
+.mb i{display:block;width:100%;border-radius:3px;background:#243049;min-height:3px;transition:height .3s}
+.mb.best i{background:#3f6b5e}
+.mb.cur i{background:var(--mint)}
+.mb b{font-size:9px;color:var(--mut2);font-weight:600}
+.mb.cur b{color:var(--mint)}
+.mb:hover i{background:#33415f}
+.mb.cur:hover i{background:var(--mint)}
+.bestnote{margin-top:8px;font-size:12px;color:var(--mut)}
+.bestnote b{color:var(--ink);font-weight:600}
+.facts{display:flex;flex-direction:column;gap:9px}
+.fact{display:flex;gap:11px;align-items:baseline;font-size:13.5px;line-height:1.45}
+.fact .ic{flex:none;width:18px;text-align:center}
+.fact small{color:var(--mut)}
+.fact.warn{color:#ffc9c5}
+.blurb{font-size:12.5px;color:var(--mut);line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.verdictbtns{display:flex;gap:8px}
+.vb{flex:1;border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:12px;
+  padding:9px 4px;font-size:12.5px;color:var(--mut)}
+.vb:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+.vb.on{background:rgba(110,231,200,.14);border-color:rgba(110,231,200,.55);color:var(--mint);font-weight:600}
+.linkrow{display:flex;gap:16px;margin-top:12px;font-size:12.5px}
+
+/* where-to-go region chips */
+.regions{display:flex;flex-wrap:wrap;gap:7px}
+.rgn{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.04);
+  border:1px solid var(--line);border-radius:12px;padding:6px 11px;font-size:12.5px;color:var(--ink)}
+.rgn:hover{border-color:rgba(110,231,200,.45);background:rgba(110,231,200,.06)}
+.rgn .now{font-size:9.5px;font-weight:700;color:#06281f;background:var(--mint);
+  border-radius:8px;padding:1px 6px;letter-spacing:.02em}
+.rgn small{color:var(--mut)}
+.emptypicks{padding:14px 8px;color:var(--mut2);font-size:12.5px;line-height:1.5}
+
+/* tour caption */
+#tourcap{position:fixed;left:50%;bottom:58px;transform:translateX(-50%);z-index:35;
+  background:rgba(10,15,26,.92);border:1px solid rgba(110,231,200,.4);border-radius:14px;
+  padding:8px 16px;font-size:13px;color:var(--ink);display:none;align-items:center;gap:8px}
+#tourcap.show{display:flex}
+#tourcap .dot{width:7px;height:7px;border-radius:50%;background:var(--mint);
+  animation:tpulse 1.4s ease-in-out infinite}
+@keyframes tpulse{50%{opacity:.3}}
+#tourcap b{font-weight:600}
+#tourcap small{color:var(--mut)}
+
+/* responsive — never break on a narrow window */
+@media (max-width:860px){
+  .moodrow{top:54px;left:0;right:0;transform:none;max-width:none;flex-wrap:nowrap;justify-content:flex-start;
+    overflow-x:auto;padding:0 12px 5px;gap:6px}
+  .moodrow::-webkit-scrollbar{height:0}
+  .picks{top:auto;bottom:96px;left:12px;right:12px;width:auto;max-height:34vh;overflow-y:auto}
+  .card{left:12px;right:12px;top:auto;bottom:12px;width:auto;height:auto;max-height:72vh}
+  .foot,.hintkeys{display:none}
+}
+@media (prefers-reduced-motion: reduce){ #tourcap .dot{animation:none} }
+
+/* ---------- bottom hints ---------- */
+.foot{position:fixed;left:22px;bottom:14px;z-index:10;font-size:11px;color:var(--mut2);line-height:1.7;
+  pointer-events:none}
+.foot a,.foot .curtog,.foot .finfo{pointer-events:auto}
+.hintkeys{position:fixed;right:22px;bottom:14px;z-index:10;font-size:10.5px;color:#3d4961;pointer-events:none}
+
+/* ---------- loading veil ---------- */
+.veil{position:fixed;inset:0;z-index:60;background:radial-gradient(900px 600px at 50% 40%,#0c1322,#06080f);
+  display:grid;place-items:center;transition:opacity .6s;font-size:15px;color:var(--mut)}
+.veil.gone{opacity:0;pointer-events:none}
+.veil .inner{text-align:center}
+.veil .orb{width:54px;height:54px;border-radius:50%;margin:0 auto 18px;
+  background:conic-gradient(from 0deg,#1d4ed8,#0ea5a0,#1d4ed8);
+  animation:spin 2.4s linear infinite;filter:blur(1px)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.veil button{margin-top:14px;background:var(--card);border:1px solid var(--line);color:var(--ink);
+  border-radius:12px;padding:9px 22px}
+
+.tip{position:fixed;z-index:30;pointer-events:none;background:rgba(8,12,20,.94);border:1px solid var(--line);
+  border-radius:10px;padding:7px 11px;font-size:12px;display:none}
+
+/* color legend in the picks panel (was buried in the footer) */
+.keyrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;margin:-2px 4px 11px;font-size:11px;color:var(--mut)}
+.keyrow b{color:var(--mut2);text-transform:uppercase;letter-spacing:.06em;font-size:9.5px;font-weight:700;margin-right:1px}
+.keyrow i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
+.keyrow span{display:inline-flex;align-items:center;white-space:nowrap}
+
+/* score breakdown ("why this score") */
+.whybtn{background:none;border:0;color:var(--mint);font-size:11.5px;padding:5px 0 0;display:inline-flex;align-items:center;gap:4px}
+.whybtn:hover{text-decoration:underline}
+.subs{display:none;flex-direction:column;gap:3px;margin-top:10px}
+.subs.show{display:flex}
+.sub{display:flex;align-items:center;gap:8px;font-size:12px}
+.sub .lab{width:54px;color:var(--mut);flex:none}
+.sub .track{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden}
+.sub .fill{display:block;height:100%;border-radius:4px}
+.sub .val{width:24px;text-align:right;font-weight:700;color:var(--ink);flex:none}
+.subraw{font-size:10px;color:var(--mut2);margin:-1px 0 3px 62px;line-height:1.3}
+
+/* hero share button (sits beside the close button, top-left) */
+.xshare{position:absolute;left:46px;top:10px;width:30px;height:30px;border-radius:50%;border:0;
+  background:rgba(5,8,14,.55);color:#fff;font-size:13px;z-index:2}
+.xshare:hover{background:rgba(5,8,14,.85)}
+
+/* toast (share confirmation) */
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(8px);z-index:70;
+  background:rgba(10,15,26,.96);border:1px solid rgba(110,231,200,.4);border-radius:12px;
+  padding:9px 18px;font-size:13px;color:var(--ink);opacity:0;pointer-events:none;
+  transition:opacity .25s,transform .25s}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* footer currency toggle + softened honesty note */
+.curtog{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:8px;
+  color:var(--mut);font-size:10.5px;padding:2px 7px;pointer-events:auto}
+.curtog:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+.finfo{cursor:help;border-bottom:1px dotted var(--mut2)}
+
+/* play-the-year toggle inside the month bar */
+.monthbar .ytog{width:26px;color:var(--gold);font-size:11px}
+.monthbar .ytog.on{background:var(--gold);color:#2a2300}
+/* night-side toggle */
+.tbtn.nicon{padding:8px 11px;font-size:14px}
+.tbtn.nicon.on{background:rgba(127,211,168,.16);border-color:rgba(127,211,168,.5)}
+@media (prefers-reduced-motion: reduce){ .card{transition:none} .veil .orb{animation:none} }
+</style>
+</head>
+<body>
+
+<div id="stars"></div>
+<div id="globe"></div>
+
+<div class="top">
+  <div class="brand"><b>🌍 Orbit</b><span>spin the world · pick a place</span></div>
+  <nav class="monthbar" id="monthbar" title="Month"></nav>
+  <button class="tbtn" id="spin" title="Jump to a random great pick for this month">🎲 Surprise me</button>
+  <button class="tbtn" id="tour" title="Sit back — it flies you around the best picks">▶ Tour</button>
+  <button class="tbtn nicon" id="night" title="Night side — city lights">🌙</button>
+</div>
+
+<div class="moodrow" id="moodrow"></div>
+<div id="hint">Drag the planet · tap a dot for the verdict · double-tap a dot → open its map · 🎲 Surprise me · ▶ Tour</div>
+<div id="tourcap"><span class="dot"></span><span><b id="tourname">—</b> <small id="tourwhy"></small></span></div>
+
+<aside class="picks" id="picks">
+  <h2>Top picks · <b id="pickmonth">—</b></h2>
+  <div class="keyrow" id="keyrow"><b>Dot colour</b>
+    <span><i style="background:#ffd66e"></i>peak</span>
+    <span><i style="background:#6ee7c8"></i>good</span>
+    <span><i style="background:#5b7aa8"></i>okay</span>
+    <span><i style="background:#33415a"></i>wait</span>
+    <span><i style="background:#ff7b72"></i>avoid</span>
+  </div>
+  <div id="top5"></div>
+  <button class="showall" id="showall">Show all 62 ↓</button>
+  <div class="searchwrap"><input id="search" placeholder="Search countries…" autocomplete="off"></div>
+  <div class="alllist" id="alllist"></div>
+</aside>
+
+<section class="card" id="card"></section>
+<div id="toast"></div>
+
+<div class="foot" id="foot"></div>
+<div class="hintkeys">←  → month &nbsp;·&nbsp; S spin &nbsp;·&nbsp; T tour &nbsp;·&nbsp; Esc close</div>
+
+<div class="veil" id="veil"><div class="inner">
+  <div class="orb"></div><div id="veiltext">Waking the world…</div>
+</div></div>
+
+<script>
+"use strict";
+/* ORBIT — globe-first reimagining of the Vibe Finder (experiment #2, 2026-06-12).
+   One screen: the rotating earth IS the interface. Reads the classic picker's API
+   on this same server (read-only data; verdicts POST to the shared country_status). */
+
+const $ = s => document.querySelector(s);
+const MN = ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MFULL = ["","January","February","March","April","May","June","July","August","September","October","November","December"];
+const NOW = new Date().getMonth() + 1;
+const NOGLOBE = new URLSearchParams(location.search).has("noglobe");
+if (new URLSearchParams(location.search).has("shot")) document.documentElement.classList.add("noanim");
+const YYZ = { lat: 43.65, lng: -79.38 };
+const USD_CAD = 1.37;                                          // fares stored as USD estimates; rough CAD convert
+const QM = +(new URLSearchParams(location.search).get("m"));   // shared-link month (?m=8)
+const QNIGHT = new URLSearchParams(location.search).has("night"); // ?night=1 deep link
+
+const S = {
+  month: (QM >= 1 && QM <= 12) ? QM : NOW,            // ?m=8 deep-link month
+  cur: localStorage.getItem("orbit_cur") || "USD",   // "USD" | "CAD" — footer toggle
+  subsOpen: false,                                    // "why this score" panel open?
+  yearPlay: false, yearTimer: null,                   // "play the year" month sweep
+  night: QNIGHT || !!localStorage.getItem("orbit_night"),  // night-side (?night=1 or saved)
+  countries: [],        // current month board, ranked
+  bySlug: {},
+  moods: new Set(),     // active vibe filters (OR semantics)
+  sel: null,            // selected slug
+  detail: {},           // slug -> /api/country detail (12 months)
+  globe: null,
+  ready: { data: false, globe: NOGLOBE },
+  tour: null, tourIdx: 0,
+  slideTimer: null,
+  rotResume: null,
+  selPt: null,          // exact globe focus point (clicked city or country) for ring/arc
+  zoomCities: true,     // big countries show their city dots by default (collapse only when zoomed way out)
+};
+
+/* ---------------- stars ---------------- */
+(() => {
+  const host = $("#stars");
+  let h = "";
+  for (let i = 0; i < 110; i++) {
+    const x = Math.random() * 100, y = Math.random() * 100,
+          o = (Math.random() * .5 + .15).toFixed(2),
+          s = Math.random() < .12 ? 2.5 : Math.random() < .5 ? 1.5 : 1,
+          tw = Math.random() < .1 ? ` class="tw" ` : "",
+          dl = (Math.random() * 4).toFixed(1);
+    h += `<i${tw}style="left:${x}%;top:${y}%;opacity:${o};width:${s}px;height:${s}px;animation-delay:${dl}s"></i>`;
+  }
+  host.innerHTML = h;
+})();
+
+/* ---------------- moods ---------------- */
+const MOODS = [
+  ["beach", "🏖 Beach"], ["city", "🏙 City"], ["hiking", "🥾 Hiking"], ["food", "🍜 Food"],
+  ["culture", "🏛 Culture"], ["wildlife", "🦁 Wildlife"], ["adventure", "🪂 Adventure"],
+  ["romance", "💞 Romance"], ["nightlife", "🌃 Nightlife"], ["nature", "🌿 Nature"],
+];
+/* Rough on-the-ground cost PER PERSON / DAY in USD — lodging share + food +
+   local transport, mid-range traveler. Estimates from general knowledge; edit freely.
+   Powers the "all-in for a week" line (flight + daily*7). */
+const DAILY_USD = {
+  egypt:[35,90], kenya:[80,200], morocco:[40,100], namibia:[70,160], "south-africa":[50,130], tanzania:[80,200],
+  "argentina-chile":[60,140], belize:[70,150], bolivia:[35,80], bonaire:[100,200], brazil:[50,120],
+  canada:[100,230], caribbean:[90,200], colombia:[45,100], "costa-rica":[60,130], cuba:[50,110],
+  "dominican-republic":[70,150], ecuador:[45,100], guatemala:[40,90], mexico:[50,120], nicaragua:[40,90],
+  peru:[45,110], "saint-barthelemy":[250,600], "saint-maarten":[120,250], usa:[120,280],
+  cambodia:[35,80], georgia:[40,95], india:[30,80], indonesia:[40,100], japan:[80,180], jordan:[60,140],
+  lebanon:[50,120], maldives:[200,600], philippines:[40,95], "south-korea":[70,160], "sri-lanka":[35,85],
+  taiwan:[55,130], thailand:[45,100], vietnam:[35,80],
+  albania:[40,100], "arctic-norway":[150,320], austria:[100,210], croatia:[70,160], estonia:[60,140],
+  france:[100,220], greece:[70,170], iceland:[150,320], ireland:[100,220], italy:[90,200], latvia:[55,130],
+  montenegro:[55,130], "north-macedonia":[40,95], norway:[140,300], portugal:[70,160], slovenia:[70,150],
+  spain:[75,170], switzerland:[160,350], turkey:[45,110],
+  australia:[110,250], "french-polynesia":[200,450], "new-zealand":[100,230], palau:[120,280],
+};
+
+/* Big countries fan out into several city dots on the globe instead of one capital dot.
+   Each city dot carries its country's score/data — just a different lat/lng. Add more
+   countries here freely (e.g. australia, brazil). */
+const CITY_DOTS = {
+  usa: [
+    { city: "New York", lat: 40.71, lng: -74.01 },
+    { city: "Los Angeles", lat: 34.05, lng: -118.24 },
+    { city: "San Francisco", lat: 37.77, lng: -122.42 },
+    { city: "Seattle", lat: 47.61, lng: -122.33 },
+    { city: "Las Vegas", lat: 36.17, lng: -115.14 },
+    { city: "Chicago", lat: 41.88, lng: -87.63 },
+    { city: "Miami", lat: 25.76, lng: -80.19 },
+    { city: "Honolulu", lat: 21.31, lng: -157.86 },
+  ],
+  canada: [
+    { city: "Toronto", lat: 43.65, lng: -79.38 },
+    { city: "Vancouver", lat: 49.28, lng: -123.12 },
+    { city: "Montreal", lat: 45.50, lng: -73.57 },
+    { city: "Quebec City", lat: 46.81, lng: -71.21 },
+    { city: "Banff / Rockies", lat: 51.18, lng: -115.57 },
+    { city: "Halifax", lat: 44.65, lng: -63.57 },
+  ],
+};
+function matchesMood(c){
+  return !S.moods.size || (c.moods || []).some(m => S.moods.has(m));
+}
+/* the pool of "places worth suggesting" — used by Top picks, Spin, Tour, the #1 ring */
+function pickPool(){
+  return S.countries.filter(c => (!c.advisory || c.advisory.level < 3)
+    && !["been", "skip"].includes(c.status) && matchesMood(c));
+}
+function renderMoodChips(){
+  $("#moodrow").innerHTML = MOODS.map(([k, label]) =>
+    `<button class="chip ${S.moods.has(k) ? "on" : ""}" data-m="${k}">${label}</button>`).join("");
+}
+$("#moodrow").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  const k = b.dataset.m;
+  S.moods.has(k) ? S.moods.delete(k) : S.moods.add(k);
+  renderMoodChips(); renderPicks(); updateGlobeData();
+});
+
+/* ---------------- helpers ---------------- */
+function scoreColor(c){
+  if (c.advisory && c.advisory.level >= 3) return "#ff7b72";
+  const st = c.status;
+  if (st === "been") return "#8b86c9";
+  if (st === "skip") return "#2c3650";
+  const s = c.score;
+  return s >= 80 ? "#ffd66e" : s >= 65 ? "#6ee7c8" : s >= 50 ? "#5b7aa8" : "#33415a";
+}
+function chipClass(c){
+  if (c.advisory && c.advisory.level >= 3) return "bad";
+  return c.score >= 80 ? "gold" : c.score >= 65 ? "" : "dim";
+}
+function verdictWords(c){
+  if (c.advisory && c.advisory.level >= 4) return ["Avoid for now", "Canada says avoid all travel right now."];
+  if (c.advisory && c.advisory.level === 3) return ["Risky right now", "Advisory: avoid non-essential travel."];
+  const s = c.score;
+  if (s >= 80) return ["Go — this is peak", `One of the best places on Earth in ${MFULL[S.month]}.`];
+  if (s >= 65) return ["Good month to go", `Solid conditions in ${MFULL[S.month]} — not perfect, but good.`];
+  if (s >= 50) return ["Okay, not peak", "It works, but better months exist — see the bars below."];
+  return ["Wait for a better month", "Weather or prices are against you right now."];
+}
+function rainWords(p){
+  if (p == null) return "";
+  return p < 60 ? "mostly dry" : p < 120 ? "some rain" : "rainy season";
+}
+function cvt(v){ return S.cur === "CAD" ? Math.round(v * USD_CAD / 10) * 10 : Math.round(v); }
+function money(lo, hi){ const s = S.cur === "CAD" ? "C$" : "US$"; return `${s}${cvt(lo).toLocaleString()}–${cvt(hi).toLocaleString()}`; }
+function fareUSD(f, month){                        // raw [lo,hi] USD for the month, or null
+  if (!f) return null;
+  let lo = f.cash_low, hi = f.cash_high;
+  const bm = (f.by_month || []).find(x => x.month === month);
+  if (bm) { lo = bm.cash_low; hi = bm.cash_high; }
+  return lo == null ? null : [lo, hi];
+}
+function fmtFare(f, month){ const r = fareUSD(f, month); return r ? money(r[0], r[1]) : null; }
+function statusIcon(st){ return st === "shortlist" ? "⭐" : st === "been" ? "✓" : st === "skip" ? "✕" : ""; }
+function advisoryWord(lvl){
+  return lvl >= 4 ? "avoid all travel (level 4)" : lvl === 3 ? "avoid non-essential (level 3)"
+    : lvl === 2 ? "extra caution (level 2)" : "no advisory — safest (level 1)";
+}
+function toast(msg){
+  const t = $("#toast"); if (!t) return;
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1900);
+}
+function shareCountry(slug){
+  const c = S.bySlug[slug]; if (!c) return;
+  const u = new URL(location.origin + location.pathname);
+  u.searchParams.set("sel", slug);
+  if (S.month !== NOW) u.searchParams.set("m", S.month);
+  if (S.moods.size) u.searchParams.set("mood", [...S.moods].join(","));
+  const url = u.toString();
+  const text = `${c.display_name}: ${verdictWords(c)[0]} in ${MFULL[S.month]} — Orbit`;
+  if (navigator.share) navigator.share({ title: "Orbit", text, url }).catch(() => {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast("Link copied ✓")).catch(() => toast(url));
+  else toast(url);
+}
+/* the 5 sub-scores behind the headline number, each with its raw input */
+function subsHtml(c){
+  const s = c.subs || {};
+  const fill = v => v >= 80 ? "#ffd66e" : v >= 65 ? "#6ee7c8" : v >= 50 ? "#7da4d8" : v >= 35 ? "#67738c" : "#ff7b72";
+  const w = c.weather || {}, fare = fmtFare(c.flight, S.month);
+  const raw = {
+    weather: `${w.temp_mean != null ? Math.round(w.temp_mean) + "°" : "—"} · ${rainWords(w.precip_mm) || "—"}`,
+    safety: c.advisory ? advisoryWord(c.advisory.level) : "no advisory on file",
+    affordability: fare ? fare + " return flight from Toronto" : "flight cost unknown",
+    events: (c.events || []).length ? c.events[0].name : "nothing notable this month",
+    personal: c.saves_count ? `${c.saves_count} spot${c.saves_count > 1 ? "s" : ""} you saved here` : "you haven't saved spots here yet",
+  };
+  const rows = [["weather", "Weather"], ["safety", "Safety"], ["affordability", "Cost"], ["events", "Events"], ["personal", "For you"]];
+  return `<div class="subs ${S.subsOpen ? "show" : ""}" id="subs">` + rows.map(([k, lab]) => {
+    const v = Math.round(s[k] ?? 0);
+    return `<div class="sub"><span class="lab">${lab}</span>
+        <span class="track"><i class="fill" style="width:${v}%;background:${fill(v)}"></i></span>
+        <span class="val">${v}</span></div><div class="subraw">${raw[k]}</div>`;
+  }).join("") + `</div>`;
+}
+
+/* ---------------- data ---------------- */
+async function loadMonth(keepSel){
+  const r = await fetch(`data/countries/month_${S.month}.json`);
+  if (!r.ok) throw new Error("API " + r.status);
+  const j = await r.json();
+  applyLocalStatuses(j.countries);
+  S.countries = j.countries;
+  S.bySlug = Object.fromEntries(j.countries.map(c => [c.slug, c]));
+  S.dataAge = j.data_age;
+  renderPicks();
+  renderFoot();
+  updateGlobeData();
+  if (keepSel && S.sel && S.bySlug[S.sel]) renderCard(S.sel);
+}
+
+/* ---------------- month bar ---------------- */
+function renderMonths(){
+  $("#monthbar").innerHTML =
+    `<button class="ytog ${S.yearPlay ? "on" : ""}" data-year="1" title="Play the year — watch the best places shift Jan→Dec">${S.yearPlay ? "⏸" : "▶"}</button>` +
+    MN.slice(1).map((m, i) =>
+      `<button data-m="${i+1}" title="${MFULL[i+1]}" class="${i+1===S.month?"on":""} ${i+1===NOW?"nowdot":""}">${m}</button>`).join("");
+  $("#pickmonth").textContent = MFULL[S.month];
+}
+$("#monthbar").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.year) { S.yearPlay ? stopYear() : startYear(); return; }
+  stopYear();                          // manual month pick takes over
+  setMonth(+b.dataset.m);
+});
+function startYear(){
+  stopTour();
+  S.yearPlay = true; renderMonths();
+  clearInterval(S.yearTimer);
+  S.yearTimer = setInterval(() => setMonth(S.month >= 12 ? 1 : S.month + 1), 1600);
+}
+function stopYear(){
+  if (!S.yearTimer && !S.yearPlay) return;
+  clearInterval(S.yearTimer); S.yearTimer = null; S.yearPlay = false;
+  renderMonths();
+}
+function setMonth(m){
+  if (m < 1) m = 12; if (m > 12) m = 1;
+  if (m === S.month) return;
+  S.month = m;
+  renderMonths();
+  loadMonth(true).catch(showError);
+}
+
+/* ---------------- picks panel ---------------- */
+function pickRow(c, rk){
+  const ic = statusIcon(c.status);
+  return `<div class="prow ${S.sel===c.slug?"sel":""}" data-slug="${c.slug}">
+    ${rk ? `<span class="rk">${rk}</span>` : `<span class="rk stat-ic">${ic||"·"}</span>`}
+    ${c.flag_url ? `<img class="rowflag" loading="lazy" src="${c.flag_url}" onerror="this.remove()">` : ""}
+    <span class="nm">${c.display_name}<small>${Math.round(c.weather?.temp_mean ?? 0)}° · ${rainWords(c.weather?.precip_mm)}</small></span>
+    <span class="scorechip ${chipClass(c)}">${c.score}</span>
+  </div>`;
+}
+function renderPicks(){
+  const ok = pickPool();
+  const short = S.countries.filter(c => c.status === "shortlist" && matchesMood(c));
+  const top = ok.filter(c => c.status !== "shortlist").slice(0, 5);
+  let h = "";
+  if (short.length) h += `<div class="grph">⭐ Your shortlist</div>` + short.map(c => pickRow(c, "")).join("");
+  h += short.length ? `<div class="grph">Top picks</div>` : "";
+  h += top.map((c, i) => pickRow(c, i + 1)).join("");
+  if (!h) h = `<div class="emptypicks">No saved places match these vibes.<br>Try fewer chips, or hit 🎲 Surprise me.</div>`;
+  $("#top5").innerHTML = h;
+  renderAllList();
+}
+function renderAllList(){
+  const q = ($("#search").value || "").toLowerCase().trim();
+  const list = S.countries.filter(c => matchesMood(c) &&
+    (!q || c.display_name.toLowerCase().includes(q) || (c.capital || "").toLowerCase().includes(q)));
+  $("#alllist").innerHTML = list.map(c => pickRow(c, "")).join("") ||
+    `<div class="grph">No matches</div>`;
+}
+$("#picks").addEventListener("click", e => {
+  const row = e.target.closest(".prow");
+  if (row) select(row.dataset.slug);
+});
+$("#picks").addEventListener("dblclick", e => {
+  const row = e.target.closest(".prow");
+  if (row) diveToCountry(row.dataset.slug);
+});
+$("#showall").addEventListener("click", () => {
+  const p = $("#picks");
+  p.classList.toggle("expanded");
+  $("#showall").textContent = p.classList.contains("expanded") ? "Hide list ↑" : "Show all 62 ↓";
+  if (p.classList.contains("expanded")) $("#search").focus();
+});
+$("#search").addEventListener("input", () => renderAllList());
+
+/* ---------------- globe ---------------- */
+function initGlobe(){
+  if (NOGLOBE) { S.ready.globe = true; maybeReveal(); return; }
+  const g = Globe()($("#globe"))
+    .globeImageUrl(S.night ? "vendor/earth-night.jpg" : "vendor/earth-blue-marble.jpg")
+    .bumpImageUrl("vendor/earth-topology.png")
+    .backgroundColor("rgba(0,0,0,0)")
+    .showAtmosphere(true)
+    .atmosphereColor(S.night ? "#7fd3a8" : "#4a7dc4")
+    .atmosphereAltitude(0.16)
+    .pointLat("lat").pointLng("lng")
+    .pointColor(d => matchesMood(d) ? scoreColor(d) : "rgba(86,99,120,.32)")
+    .pointAltitude(d => {
+      if (d.status === "skip" || !matchesMood(d)) return 0.003;
+      const base = 0.006 + (d.score / 100) * 0.028;
+      return d.isCity ? base * 0.8 : base;
+    })
+    .pointRadius(d => {
+      if (d.status === "skip" || !matchesMood(d)) return 0.2;
+      const base = 0.28 + (d.score / 100) * 0.42;
+      return d.isCity ? base * 0.72 : base;
+    })
+    .pointsTransitionDuration(600)
+    .pointLabel(d => `<div style="font-family:Segoe UI;background:rgba(8,12,20,.95);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:7px 11px;font-size:12.5px">
+        <b>${d.isCity ? d.city + " · " + d.display_name : d.display_name}</b> &nbsp;<span style="color:#6ee7c8;font-weight:700">${d.score}</span><br>
+        <span style="color:#9aa6b6">${Math.round(d.weather?.temp_mean ?? 0)}° · ${rainWords(d.weather?.precip_mm)}${d.saves_count ? " · " + d.saves_count + " saved" : ""}</span>
+        <span style="color:#5d6a7c"><br>double-click → open map</span></div>`)
+    .onPointClick(d => {
+      const now = Date.now();
+      if (S.lastClickSlug === d.slug && now - (S.lastClickAt || 0) < 350) { diveToCountry(d.slug, d); return; }
+      S.lastClickSlug = d.slug; S.lastClickAt = now; S.lastPt = now;
+      // zoomed out, a big country's city dots overlap — don't trust which one the ray hit;
+      // select the country and zoom into it. Once zoomed in, clicks land on the exact city.
+      const alt = S.globe ? S.globe.pointOfView().altitude : 2.3;
+      const focusPt = (d.isCity && alt > 1.6) ? (S.bySlug[d.slug] || d) : d;
+      select(d.slug, false, focusPt);
+    })
+    .onGlobeClick(() => { if (Date.now() - (S.lastPt || 0) > 150) deselect(); })
+    .onZoom(pov => setZoomCities(pov.altitude < 3.0))
+    .ringLat("lat").ringLng("lng")
+    .ringColor(d => t => `rgba(${d.rgb},${Math.max(0, 1 - t)})`)
+    .ringMaxRadius(3.6).ringPropagationSpeed(1.4).ringRepeatPeriod(1100)
+    .arcStartLat("slat").arcStartLng("slng").arcEndLat("elat").arcEndLng("elng")
+    .arcColor(() => ["#ffd66e", "#6ee7c8"])
+    .arcDashLength(0.45).arcDashGap(0.55).arcDashAnimateTime(1700)
+    .arcStroke(0.55).arcAltitudeAutoScale(0.42)
+    .labelsData([{ lat: YYZ.lat, lng: YYZ.lng, text: "Toronto" }])
+    .labelLat("lat").labelLng("lng").labelText("text")
+    .labelSize(0.85).labelDotRadius(0.34).labelColor(() => "#3ad97f")
+    .labelResolution(2).labelAltitude(0.012)
+    .onGlobeReady(() => { S.ready.globe = true; maybeReveal(); });
+  const ctr = g.controls();
+  ctr.autoRotate = true; ctr.autoRotateSpeed = 0.45;
+  ctr.enableZoom = true; ctr.minDistance = 160; ctr.maxDistance = 480;
+  ctr.enablePan = false;
+  g.pointOfView({ lat: 30, lng: -50, altitude: 2.3 }, 0);
+  S.globe = g;
+  if (S.countries.length) updateGlobeData();      // data may have won the race — apply it
+  if (S.sel && S.bySlug[S.sel]) focusGlobe(S.bySlug[S.sel]);
+  window.addEventListener("resize", () => g.width(innerWidth).height(innerHeight));
+  document.addEventListener("visibilitychange", () => {
+    if (S.globe) S.globe.controls().autoRotate = !document.hidden && !S.sel;
+  });
+  $("#globe").addEventListener("pointerdown", stopTour, { passive: true });
+}
+/* big countries fan out into several city dots; everyone else = one country dot */
+function globePoints(){
+  const pts = [];
+  for (const c of S.countries) {
+    const cities = CITY_DOTS[c.slug];
+    if (cities && S.zoomCities) cities.forEach((ct, i) => pts.push({ ...c, lat: ct.lat, lng: ct.lng, city: ct.city, isCity: true, primaryCity: i === 0 }));
+    else pts.push(c);   // zoomed out (or no cities) -> a single country dot
+  }
+  return pts;
+}
+function updateGlobeData(){
+  if (!S.globe) return;
+  S.globe.pointsData(globePoints());
+  ringsRefresh();
+}
+function setZoomCities(on){       // LOD toggle — re-render points only when it actually flips
+  if (on === S.zoomCities) return;
+  S.zoomCities = on;
+  updateGlobeData();
+}
+function ringsRefresh(){
+  if (!S.globe) return;
+  const rings = [];
+  const top1 = pickPool()[0];
+  if (top1) rings.push({ lat: top1.lat, lng: top1.lng, rgb: "255,214,110" });
+  if (S.sel && S.bySlug[S.sel]) {
+    const p = S.selPt || S.bySlug[S.sel];
+    rings.push({ lat: p.lat, lng: p.lng, rgb: "110,231,200" });
+  }
+  S.globe.ringsData(rings);
+}
+
+/* ---------------- selection ---------------- */
+function focusGlobe(c){
+  if (!S.globe) return;
+  clearTimeout(S.rotResume);
+  S.globe.controls().autoRotate = false;
+  const alt = c.isCity ? 1.0 : (CITY_DOTS[c.slug] ? 1.2 : 1.7);   // dive right in on a city / big country
+  S.globe.pointOfView({ lat: c.lat, lng: c.lng, altitude: alt }, 1100);
+  S.globe.arcsData([{ slat: YYZ.lat, slng: YYZ.lng, elat: c.lat, elng: c.lng }]);
+  setZoomCities(true);                  // selecting always zooms in — reveal the city dots
+}
+/* double-click a dot -> smooth zoom-dive, then open that country's detail map */
+function diveToCountry(slug, pt){
+  const c = S.bySlug[slug];
+  const city = pt && pt.isCity;
+  let url = `country.html?c=${slug}`;
+  if (city) url += `&flat=${pt.lat}&flng=${pt.lng}&fcity=${encodeURIComponent(pt.city)}`;  // land straight on the city
+  const go = () => { location.href = url; };
+  if (!c || !S.globe) return go();
+  stopTour(); stopYear();
+  const f = pt || c;
+  S.globe.controls().autoRotate = false;
+  S.globe.pointOfView({ lat: f.lat, lng: f.lng, altitude: 0.45 }, 1000);   // dive toward it
+  const v = $("#veil");
+  if (v) { $("#veiltext").textContent = `Opening ${city ? pt.city : "the " + c.display_name + " map"}…`; v.classList.remove("gone"); }
+  setTimeout(go, 900);
+}
+async function select(slug, fromTour, focusPt){
+  if (!fromTour) stopTour();
+  if (!S.bySlug[slug]) return;
+  if (slug !== S.sel) S.subsOpen = false;     // a fresh card starts collapsed
+  $("#hint").classList.remove("show");        // first pick dismisses the driving hint
+  S.sel = slug;
+  const c = S.bySlug[slug];
+  S.selPt = focusPt || c;                      // focus the clicked city, else the country
+  renderPicks();
+  ringsRefresh();
+  focusGlobe(S.selPt);
+  renderCard(slug);
+  if (!S.detail[slug]) {
+    try {
+      const r = await fetch(`data/country/${slug}.json`);
+      S.detail[slug] = await r.json();
+    } catch (e) { S.detail[slug] = { months: [] }; }
+    if (S.sel === slug) renderCard(slug);  // re-render with month bars
+  }
+}
+function deselect(){
+  if (!S.sel) return;
+  S.sel = null;
+  S.selPt = null;
+  stopSlides();
+  $("#card").classList.remove("open");
+  renderPicks();
+  ringsRefresh();
+  if (S.globe) {
+    S.globe.arcsData([]);
+    clearTimeout(S.rotResume);
+    S.rotResume = setTimeout(() => { if (S.globe && !S.sel) S.globe.controls().autoRotate = true; }, 1400);
+  }
+}
+
+/* ---------------- detail card ---------------- */
+function ringStyle(score, bad){
+  const col = bad ? "#ff7b72" : score >= 80 ? "#ffd66e" : score >= 65 ? "#6ee7c8" : score >= 50 ? "#7da4d8" : "#67738c";
+  const deg = Math.round(score / 100 * 360);
+  return `background:conic-gradient(${col} ${deg}deg, rgba(255,255,255,.08) ${deg}deg);color:${col}`;
+}
+function renderCard(slug){
+  const c = S.bySlug[slug];
+  if (!c) return;
+  const det = S.detail[slug];
+  const bad = c.advisory && c.advisory.level >= 3;
+  const [vTitle, vSub] = verdictWords(c);
+  const fare = fmtFare(c.flight, S.month);
+  const fr = fareUSD(c.flight, S.month);
+  const daily = DAILY_USD[c.slug];
+  const allin = (fr && daily) ? money(fr[0] + daily[0] * 7, fr[1] + daily[1] * 7) : null;
+
+  // months bars from detail (if loaded)
+  let monthsHtml = "", bestNote = "";
+  if (det && det.months && det.months.length === 12) {
+    const max = Math.max(...det.months.map(m => m.score), 1);
+    const best = [...det.months].sort((a, b) => b.score - a.score).slice(0, 3).map(m => det.months.indexOf(m) + 1);
+    monthsHtml = `<div class="mbars">` + det.months.map((m, i) => `
+      <button class="mb ${i+1===S.month?"cur":""} ${best.includes(i+1)?"best":""}" data-m="${i+1}" title="${MFULL[i+1]}: ${m.score}">
+        <i style="height:${Math.max(3, m.score / max * 34)}px"></i><b>${MN[i+1][0]}</b>
+      </button>`).join("") + `</div>`;
+    const bestStr = best.sort((a, b) => a - b).map(m => MN[m]).join(" · ");
+    bestNote = `<div class="bestnote">Best months: <b>${bestStr}</b>${best.includes(S.month) ? " — you're looking at one ✓" : ""}</div>`;
+  } else {
+    monthsHtml = `<div class="bestnote" style="margin-top:10px">Loading the year…</div>`;
+  }
+
+  const pins = (c.saves_preview || []).slice(0, 3).map(s => s.spot).join(" · ");
+  const evts = (c.events || []).map(e =>
+    `<div class="fact"><span class="ic">🎉</span><span>${e.name} <small>— ${e.location || ""}${e.when ? " · " + e.when : ""}</small></span></div>`).join("");
+  const w = c.weather || {};
+  const slides = [c.hero, ...(c.gallery || [])].filter(im => im && im.url_regular);
+
+  // "where in the country" — uses the API's regions + best_now (month-aware)
+  const regs = (c.regions || []).slice().sort((a, b) => (b.best_now ? 1 : 0) - (a.best_now ? 1 : 0));
+  const regionsHtml = regs.length ? `<div class="sec">
+      <h4 style="font-size:9.5px;letter-spacing:.16em;color:var(--mut2);text-transform:uppercase;margin-bottom:9px">Where to go${regs.some(r => r.best_now) ? ` — best in ${MFULL[S.month]}` : ""}</h4>
+      <div class="regions">${regs.slice(0, 5).map(r => `
+        <button class="rgn" data-lat="${r.lat}" data-lng="${r.lng}" title="${(r.note || "").replace(/"/g, "&quot;")}">
+          ${r.name}${r.best_now ? `<span class="now">now</span>` : ""}${r.cities && r.cities.length ? `<small>${r.cities.slice(0, 2).join(", ")}</small>` : ""}
+        </button>`).join("")}</div>
+    </div>` : "";
+
+  $("#card").innerHTML = `
+    <div class="heroimg" id="heroimg" style="background:${(c.hero && c.hero.color) || "#101624"}">
+      <button class="xclose" id="xclose">✕</button>
+      <button class="xshare" id="xshare" title="Share this pick">🔗</button>
+      ${slides.length ? `<img id="slideA"><img id="slideB">` : ""}
+      <div class="shade"></div>
+      ${c.hero && c.hero.photographer ? `<span class="credit" id="slidecredit">📷 ${c.hero.photographer}</span>` : ""}
+      <div class="title">
+        ${c.flag_url ? `<img src="${c.flag_url}" onerror="this.remove()">` : ""}
+        <h1>${c.display_name}<small>${c.capital || ""}${c.continent ? " · " + c.continent : ""}</small></h1>
+      </div>
+    </div>
+    <div class="card-scroll">
+      <div class="sec">
+        <div class="matchrow">
+          <div class="ring" id="ring" title="Tap for the breakdown" style="${ringStyle(c.score, bad)};cursor:pointer"><span>${c.score}</span></div>
+          <div class="verdict"><b>${vTitle}</b><small>${vSub}</small>
+            <button class="whybtn" id="whybtn">${S.subsOpen ? "▴ hide breakdown" : "▾ why this score"}</button>
+          </div>
+        </div>
+        ${subsHtml(c)}
+        ${monthsHtml}${bestNote}
+      </div>
+      <div class="sec facts">
+        <div class="fact"><span class="ic">🌡</span><span>${w.temp_mean != null ? Math.round(w.temp_mean) + "°" : "—"} <small>(highs ${w.temp_max != null ? Math.round(w.temp_max) + "°" : "—"})</small> · ${rainWords(w.precip_mm)}${w.sunshine_hrs_per_day ? ` · <small>${Math.round(w.sunshine_hrs_per_day)}h sun/day</small>` : ""}</span></div>
+        ${fare ? `<div class="fact"><span class="ic">✈️</span><span>${fare} round trip <small>from Toronto${c.flight.aeroplan_pts ? " · or ~" + Math.round(c.flight.aeroplan_pts / 1000) + "K Aeroplan" : ""}</small></span></div>` : ""}
+        ${daily ? `<div class="fact"><span class="ic">🏨</span><span>${money(daily[0], daily[1])}/day <small>on the ground — stay + food + local transport, 1 person</small></span></div>` : ""}
+        ${allin ? `<div class="fact"><span class="ic">🧮</span><span>≈ ${allin} all-in for a week <small>flight + 7 days — rough total</small></span></div>` : ""}
+        ${c.min_days ? `<div class="fact"><span class="ic">⏱</span><span>Worth <b>${c.min_days}+ days</b> <small>to do it justice</small></span></div>` : ""}
+        ${c.saves_count ? `<div class="fact"><span class="ic">📌</span><span>You saved <b>${c.saves_count} spot${c.saves_count > 1 ? "s" : ""}</b>${pins ? ` <small>— ${pins}${c.saves_count > 3 ? " +" + (c.saves_count - 3) + " more" : ""}</small>` : ""}</span></div>` : ""}
+        ${evts}
+        ${c.advisory && c.advisory.level >= 2 ? `<div class="fact warn"><span class="ic">⚠️</span><span>${c.advisory.level >= 4 ? "Avoid all travel (Canadian advisory)" : c.advisory.level === 3 ? "Avoid non-essential travel (Canadian advisory)" : "Extra caution advised (Canadian advisory level 2)"}</span></div>` : ""}
+      </div>
+      ${regionsHtml}
+      ${c.wikipedia_summary ? `<div class="sec"><div class="blurb">${c.wikipedia_summary}</div></div>` : ""}
+      <div class="sec">
+        <div class="verdictbtns">
+          <button class="vb ${c.status === "shortlist" ? "on" : ""}" data-v="shortlist">⭐ Shortlist</button>
+          <button class="vb ${c.status === "been" ? "on" : ""}" data-v="been">✓ Been</button>
+          <button class="vb ${c.status === "skip" ? "on" : ""}" data-v="skip">✕ Skip</button>
+        </div>
+        <div class="linkrow">
+          <a href="country.html?c=${c.slug}" target="_blank" rel="noopener">Country map ↗</a>
+          <a href="https://www.google.com/travel/flights?q=${encodeURIComponent("Flights from Toronto to " + (c.capital || c.display_name) + " in " + MFULL[S.month])}" target="_blank" rel="noopener">Flights ↗</a>
+          ${c.wikipedia_url ? `<a href="${c.wikipedia_url}" target="_blank" rel="noopener">Wikipedia ↗</a>` : ""}
+        </div>
+      </div>
+    </div>`;
+  $("#card").classList.add("open");
+  $("#xclose").addEventListener("click", deselect);
+  $("#xshare").addEventListener("click", () => shareCountry(c.slug));
+  const toggleSubs = () => {
+    S.subsOpen = !S.subsOpen;
+    $("#subs").classList.toggle("show", S.subsOpen);
+    $("#whybtn").textContent = S.subsOpen ? "▴ hide breakdown" : "▾ why this score";
+  };
+  $("#whybtn").addEventListener("click", toggleSubs);
+  $("#ring").addEventListener("click", toggleSubs);
+  $("#card").querySelectorAll(".mb").forEach(b =>
+    b.addEventListener("click", () => setMonth(+b.dataset.m)));
+  $("#card").querySelector(".verdictbtns").addEventListener("click", e => {
+    const b = e.target.closest(".vb"); if (!b) return;
+    setVerdict(c.slug, c.status === b.dataset.v ? "" : b.dataset.v);
+  });
+  const rgnWrap = $("#card").querySelector(".regions");
+  if (rgnWrap) rgnWrap.addEventListener("click", e => {
+    const b = e.target.closest(".rgn"); if (!b || !S.globe) return;
+    S.globe.controls().autoRotate = false;
+    S.globe.pointOfView({ lat: +b.dataset.lat, lng: +b.dataset.lng, altitude: 1.35 }, 1000);
+  });
+  startSlides(slides);
+}
+
+/* gentle photo slideshow — loads only current + next, crossfades */
+function startSlides(slides){
+  stopSlides();
+  if (!slides.length) return;
+  const A = $("#slideA"), B = $("#slideB"), credit = $("#slidecredit");
+  let i = 0, layer = 0;
+  const show = idx => {
+    const img = [A, B][layer ^= 1];
+    const other = [A, B][layer ^ 1];
+    img.onload = () => { img.classList.add("show"); other.classList.remove("show"); };
+    img.src = slides[idx].url_regular;
+    if (credit && slides[idx].photographer) credit.textContent = "📷 " + slides[idx].photographer;
+  };
+  show(0);
+  if (slides.length > 1) S.slideTimer = setInterval(() => { i = (i + 1) % slides.length; show(i); }, 5200);
+}
+function stopSlides(){ clearInterval(S.slideTimer); S.slideTimer = null; }
+
+/* ---------------- verdicts (shared with the classic picker) ---------------- */
+// PUBLIC build: verdicts (shortlist/been/skip) live in the visitor's own browser.
+function readStatuses(){ try{ return JSON.parse(localStorage.getItem("vf_country_status"))||{}; }catch(_){ return {}; } }
+function applyLocalStatuses(list){ const m=readStatuses(); (list||[]).forEach(c=>{ c.status=m[c.slug]||null; }); }
+function setVerdict(slug, status){
+  const c = S.bySlug[slug];
+  c.status = status || null;
+  const m=readStatuses(); if(status) m[slug]=status; else delete m[slug];
+  try{ localStorage.setItem("vf_country_status", JSON.stringify(m)); }catch(_){}
+  renderPicks(); ringsRefresh(); updateGlobeData();
+  if (S.sel === slug) renderCard(slug);
+}
+
+/* ---------------- spin + tour ---------------- */
+$("#spin").addEventListener("click", () => {
+  stopTour(); stopYear();
+  const pool = pickPool().slice(0, 12);
+  if (!pool.length) return;
+  const pick = pool[(Math.random() * pool.length) | 0];
+  if (S.globe) {
+    const ctr = S.globe.controls();
+    ctr.autoRotate = true; ctr.autoRotateSpeed = 28;
+    setTimeout(() => { ctr.autoRotateSpeed = 0.45; select(pick.slug); }, 750);
+  } else select(pick.slug);
+});
+function startTour(){
+  stopYear();
+  const btn = $("#tour");
+  btn.classList.add("on"); btn.textContent = "⏸ Touring";
+  $("#tourcap").classList.add("show");
+  const step = () => {
+    const pool = pickPool().slice(0, 8);
+    if (!pool.length) return stopTour();
+    const c = pool[S.tourIdx++ % pool.length];
+    $("#tourname").textContent = c.display_name;
+    $("#tourwhy").textContent = verdictWords(c)[0].toLowerCase();
+    select(c.slug, true);
+  };
+  step();
+  S.tour = setInterval(step, 9000);
+}
+function stopTour(){
+  if (!S.tour) return;
+  clearInterval(S.tour); S.tour = null;
+  const btn = $("#tour");
+  btn.classList.remove("on"); btn.textContent = "▶ Tour";
+  $("#tourcap").classList.remove("show");
+}
+$("#tour").addEventListener("click", () => S.tour ? stopTour() : startTour());
+
+/* night-side city lights (safe live texture swap — falls back to day if missing) */
+function applyNight(){
+  const b = $("#night");
+  if (b){ b.classList.toggle("on", S.night); b.textContent = S.night ? "☀️" : "🌙";
+          b.title = S.night ? "Back to day side" : "Night side — city lights"; }
+  if (S.globe) S.globe.globeImageUrl(S.night ? "vendor/earth-night.jpg" : "vendor/earth-blue-marble.jpg")
+                      .atmosphereColor(S.night ? "#7fd3a8" : "#4a7dc4");
+}
+function toggleNight(){ S.night = !S.night; localStorage.setItem("orbit_night", S.night ? "1" : ""); applyNight(); }
+$("#night").addEventListener("click", toggleNight);
+
+/* ---------------- footer ---------------- */
+function renderFoot(){
+  const a = S.dataAge || {};
+  const other = S.cur === "CAD" ? "USD" : "CAD";
+  $("#foot").innerHTML =
+    `<button class="curtog" id="curtog" title="Show flight prices in ${other}">${S.cur === "CAD" ? "C$" : "US$"} · show ${other}</button> &nbsp; ` +
+    `<span class="finfo" title="Flight prices & events are hand-entered estimates, not live fares. Advisories ~${a.advisories ?? "?"}d old. Rough guidance — verify before booking.">ⓘ estimates</span> &nbsp;·&nbsp; ` +
+    `<a href="destination_picker.html">detailed view ↗</a>`;
+  const ct = $("#curtog");
+  if (ct) ct.addEventListener("click", () => {
+    S.cur = S.cur === "CAD" ? "USD" : "CAD";
+    localStorage.setItem("orbit_cur", S.cur);
+    renderFoot();
+    if (S.sel) renderCard(S.sel);
+  });
+}
+
+/* ---------------- keyboard ---------------- */
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.key === "Escape") deselect();
+  if (e.key === "ArrowLeft") { stopYear(); setMonth(S.month - 1); }
+  if (e.key === "ArrowRight") { stopYear(); setMonth(S.month + 1); }
+  if (e.key.toLowerCase() === "s") $("#spin").click();
+  if (e.key.toLowerCase() === "t") $("#tour").click();
+});
+
+/* ---------------- boot ---------------- */
+function maybeReveal(){
+  if (!(S.ready.data && S.ready.globe)) return;
+  $("#veil").classList.add("gone");
+  document.body.classList.add("revealed");
+  if (!localStorage.getItem("orbit_hinted")) {        // one-time driving hint
+    localStorage.setItem("orbit_hinted", "1");
+    const h = $("#hint");
+    h.classList.add("show");
+    setTimeout(() => h.classList.remove("show"), 11000);
+  }
+}
+setTimeout(() => {            // never let the veil strand the page
+  if (S.ready.data) { S.ready.globe = true; maybeReveal(); }
+}, 7000);
+function showError(e){
+  $("#veiltext").innerHTML = `Couldn't reach the picker server (${e.message}).<br>
+    <button onclick="location.reload()">Retry</button>`;
+  $("#veil").classList.remove("gone");
+}
+renderMonths();
+renderMoodChips();
+applyNight();
+(new URLSearchParams(location.search).get("mood") || "").split(",").forEach(m => {
+  if (MOODS.some(([k]) => k === m)) S.moods.add(m);                // deep link: ?mood=beach
+});
+if (S.moods.size) renderMoodChips();
+loadMonth().then(() => {
+  S.ready.data = true; maybeReveal();
+  const qs = new URLSearchParams(location.search);
+  const want = qs.get("sel");                                     // deep link: ?sel=japan
+  if (want && S.bySlug[want]) select(want);
+  else if (qs.has("tour")) startTour();                           // ?tour=1 — sit-back mode
+}).catch(showError);
+if (typeof Globe !== "undefined") initGlobe();
+else {
+  const sc = document.querySelector("script[src*='globe.gl']");
+  sc.addEventListener("load", initGlobe);
+  sc.addEventListener("error", () => {  // vendor lib missing — show the rest anyway
+    S.ready.globe = true; maybeReveal();
+  });
+}
+</script>
+</body>
+</html>

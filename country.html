@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Country Map — Travel</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+<link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css" />
+<link rel="stylesheet" href="vendor/markercluster/MarkerCluster.Default.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* ============ tokens ============ */
+  :root{
+    --bg:#14110f; --bg2:#1d1916; --panel:rgba(255,255,255,.05); --panel2:rgba(255,255,255,.08);
+    --line:rgba(255,255,255,.10); --text:#f3ede4; --muted:#b3a895; --dim:#8a7f70;
+    --amber:#e0a458; --amber2:#f0b67f; --gold:#f5c87a; --tiktok:#ff5d7d; --cyan:#5bd1c9;
+    --green:#6fcf7f; --red:#ff6b6b; --shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  /* smooth cross-document transition to/from the picker & orbit (Chrome's
+     View Transitions API — the map recedes, the next page eases in; a plain
+     instant navigation everywhere else) */
+  @view-transition{ navigation:auto }
+  ::view-transition-old(root){ animation:vtOut .28s ease both }
+  ::view-transition-new(root){ animation:vtIn .34s ease both }
+  @keyframes vtOut{ to{ opacity:0; transform:scale(.986) } }
+  @keyframes vtIn{ from{ opacity:0; transform:scale(1.012) } }
+  @media (prefers-reduced-motion: reduce){
+    ::view-transition-old(root),::view-transition-new(root){ animation:none }
+  }
+  body{
+    margin:0; font-family:Inter,system-ui,sans-serif; color:var(--text);
+    background:radial-gradient(1200px 700px at 80% -10%, #2a2118 0%, var(--bg) 55%);
+    overflow:hidden;
+  }
+  a{color:inherit}
+  .serif{font-family:"Playfair Display",serif}
+  :focus-visible{outline:2px solid var(--amber); outline-offset:2px; border-radius:6px}
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{transition:none!important; animation:none!important; scroll-behavior:auto!important}
+  }
+
+  /* ============ top bar ============ */
+  header{
+    height:62px; display:flex; align-items:center; gap:16px; padding:0 18px;
+    border-bottom:1px solid var(--line); background:#171310;
+    position:relative; z-index:1000;
+  }
+  .back{
+    display:inline-flex; align-items:center; gap:7px; text-decoration:none; color:var(--muted);
+    font-size:13px; font-weight:600; padding:8px 12px; border-radius:9px; border:1px solid var(--line);
+    background:var(--panel); transition:.15s;
+  }
+  .back:hover{color:var(--text); border-color:var(--amber); background:var(--panel2)}
+  .title{display:flex; align-items:baseline; gap:12px; min-width:0}
+  .title h1{margin:0; font-size:26px; font-weight:800; letter-spacing:.3px; white-space:nowrap}
+  .title .sub{color:var(--dim); font-size:12.5px; white-space:nowrap}
+  .spacer{flex:1}
+  .toggle{display:flex; background:var(--panel); border:1px solid var(--line); border-radius:11px; padding:3px}
+  .toggle button{
+    border:0; background:transparent; color:var(--muted); font-weight:600; font-size:13px;
+    padding:7px 15px; border-radius:8px; cursor:pointer; transition:.15s; font-family:inherit;
+  }
+  .toggle button.on{background:linear-gradient(135deg,var(--amber),#c8863f); color:#1a140d; box-shadow:0 4px 12px rgba(224,164,88,.3)}
+  .btn-build{
+    border:0; cursor:pointer; font-family:inherit; font-weight:700; font-size:13.5px; color:#1a140d;
+    padding:10px 17px; border-radius:11px; background:linear-gradient(135deg,var(--gold),var(--amber));
+    box-shadow:0 6px 18px rgba(224,164,88,.35); transition:.15s; display:inline-flex; align-items:center; gap:8px;
+  }
+  .btn-build:hover{transform:translateY(-1px); box-shadow:0 9px 24px rgba(224,164,88,.5)}
+  .brand{display:inline-flex; align-items:center; gap:7px; text-decoration:none; color:var(--text);
+    font-family:"Playfair Display",serif; font-weight:800; font-size:19px; letter-spacing:.3px; white-space:nowrap}
+  .brand .bdot{color:var(--amber); font-size:16px}
+  .brand:hover{color:var(--amber2)}
+  .btn-suggest{border:1px solid rgba(91,209,201,.4); cursor:pointer; font-family:inherit; font-weight:700; font-size:13px;
+    color:var(--cyan); background:rgba(91,209,201,.1); padding:9px 15px; border-radius:11px; transition:.15s; white-space:nowrap}
+  .btn-suggest:hover{background:rgba(91,209,201,.2); transform:translateY(-1px)}
+  @media (max-width:760px){ .brand{display:none} }
+
+  /* ============ layout ============ */
+  .wrap{display:flex; height:calc(100vh - 62px)}
+  #map{flex:1; height:100%; background:#0d0b0a; z-index:1}
+  /* Dark map: CARTO's dark tiles are DNS-blocked here, so we tint the free OSM
+     raster tiles to a dark slate that matches the amber UI. Filter hits ONLY the
+     tile pane — pins/outline/route/clusters live on other panes and stay amber. */
+  .leaflet-tile-pane{
+    filter:invert(1) hue-rotate(184deg) brightness(.86) contrast(.92) saturate(.72) sepia(.10);
+    transition:filter .4s ease;
+  }
+  body.map-light .leaflet-tile-pane{ filter:none }   /* light map: plain OSM tiles */
+  .leaflet-container{background:#12100e}
+  body.map-light .leaflet-container{background:#dfe3e0}
+  /* light/dark map toggle control */
+  .themectl{font-size:15px}
+  /* the +/- zoom + fit controls, themed to the dark UI (default leaflet is white) */
+  .leaflet-bar a,.leaflet-bar a:hover{
+    background:#1d1916; color:var(--muted); border-color:var(--line);
+  }
+  .leaflet-bar a:hover{color:var(--text); background:#241f1a}
+  .leaflet-control-attribution{background:rgba(20,17,15,.72)!important; color:var(--dim)!important}
+  .leaflet-control-attribution a{color:var(--muted)!important}
+  .sidebar{
+    width:392px; height:100%; overflow-y:auto; border-left:1px solid var(--line);
+    background:#191512;
+    padding:18px 16px 60px;
+  }
+  .sidebar::-webkit-scrollbar{width:9px}
+  .sidebar::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12); border-radius:8px}
+
+  /* ============ explore sidebar ============ */
+  .searchbox{position:relative; margin-bottom:12px}
+  .searchbox input{
+    width:100%; padding:10px 34px 10px 36px; border-radius:11px; background:var(--panel);
+    border:1px solid var(--line); color:var(--text); font-family:inherit; font-size:13.5px;
+  }
+  .searchbox input:focus{outline:0; border-color:var(--amber)}
+  .searchbox input::placeholder{color:var(--dim)}
+  .searchbox .sic{position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--dim); pointer-events:none; display:flex}
+  .searchbox .sclear{
+    position:absolute; right:8px; top:50%; transform:translateY(-50%); border:0; background:transparent;
+    color:var(--dim); font-size:15px; cursor:pointer; padding:4px 6px; border-radius:6px; display:none; font-family:inherit;
+  }
+  .searchbox .sclear:hover{color:var(--text)}
+  .searchbox.hasq .sclear{display:block}
+
+  .counts{display:flex; gap:9px; margin-bottom:12px; flex-wrap:wrap}
+  .chip{
+    font-size:12px; font-weight:600; padding:6px 11px; border-radius:20px; cursor:pointer;
+    border:1px solid var(--line); background:var(--panel); color:var(--muted); transition:.15s; user-select:none;
+  }
+  .chip:hover{border-color:var(--amber); color:var(--text)}
+  .chip.on{background:var(--panel2); color:var(--text); border-color:var(--amber)}
+  .chip .dot{display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle}
+  /* cuisine ("craving") sub-filter row */
+  .cz-h{font-size:10.5px; text-transform:uppercase; letter-spacing:.7px; color:var(--dim); margin:2px 0 8px; font-weight:700}
+  .cz-h b{color:var(--amber2); text-transform:none; letter-spacing:0}
+  .cz-clear{color:var(--tiktok); cursor:pointer; text-transform:none; letter-spacing:0; font-weight:700; margin-left:6px}
+  .counts.cz{gap:6px; margin-bottom:8px}
+  .counts.cz .chip{font-size:11.5px; padding:5px 9px}
+  .czn{opacity:.55; font-weight:700; margin-left:2px}
+  .czbadge{font-size:10.5px; font-weight:600; padding:1px 7px; border-radius:5px; background:rgba(224,164,88,.12); color:var(--amber2); white-space:nowrap}
+  .showing{font-size:11.5px; color:var(--dim); margin:0 0 8px}
+  .showing b{color:var(--amber2)}
+
+  /* ============ filter deck (fun, interactive) ============ */
+  .filterdeck{margin-bottom:6px}
+  /* source segmented control (All / Known / TikTok) */
+  .seg{display:flex; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:13px; padding:4px; margin-bottom:14px}
+  .segbtn{flex:1; border:0; background:transparent; color:var(--muted); font-family:inherit; font-weight:600; font-size:12px;
+    padding:8px 5px; border-radius:9px; cursor:pointer; transition:.16s; display:flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap}
+  .segbtn b{font-weight:800; opacity:.6}
+  .segbtn:hover{color:var(--text)}
+  .segbtn.on{background:var(--panel2); color:var(--text); box-shadow:0 2px 9px rgba(0,0,0,.32)}
+  .segbtn.on b{opacity:1; color:var(--amber2)}
+  .segbtn .dot{width:7px; height:7px; border-radius:50%; flex:0 0 7px}
+  /* section header + per-section clear */
+  .deck-h{display:flex; align-items:center; justify-content:space-between; margin:2px 2px 9px}
+  .deck-h .lbl{font-size:11px; text-transform:uppercase; letter-spacing:.7px; color:var(--dim); font-weight:700; display:flex; align-items:center; gap:6px}
+  .deck-h .lbl .em{font-size:14px; filter:saturate(1.1)}
+  .deck-h .lbl .pick{color:var(--amber2); text-transform:none; letter-spacing:0; font-weight:700}
+  .deck-clear{font-size:11px; font-weight:700; color:var(--tiktok); cursor:pointer; border:0; background:transparent; font-family:inherit; padding:2px 6px; border-radius:6px}
+  .deck-clear:hover{background:rgba(255,93,125,.13)}
+  /* craving cuisine tiles — the star: big emoji, multi-select, pop on select */
+  .cravinggrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(64px,1fr)); gap:7px; margin-bottom:16px}
+  .ctile{border:1px solid var(--line); background:var(--panel); border-radius:13px; cursor:pointer;
+    padding:10px 3px 7px; display:flex; flex-direction:column; align-items:center; gap:3px; user-select:none;
+    transition:transform .16s cubic-bezier(.34,1.56,.64,1), background .16s, border-color .16s, box-shadow .16s}
+  .ctile:hover{border-color:var(--amber); transform:translateY(-2px)}
+  .ctile .ce{font-size:23px; line-height:1; transition:transform .16s cubic-bezier(.34,1.56,.64,1)}
+  .ctile:hover .ce{transform:scale(1.13)}
+  .ctile .cl{font-size:10px; font-weight:600; color:var(--muted); text-align:center; line-height:1.1; text-transform:capitalize}
+  .ctile .cn{font-size:9.5px; font-weight:700; color:var(--dim)}
+  .ctile.on{background:linear-gradient(160deg,rgba(224,164,88,.24),rgba(224,164,88,.07)); border-color:var(--amber);
+    transform:translateY(-1px); box-shadow:0 4px 14px rgba(224,164,88,.18)}
+  .ctile.on .cl{color:var(--text)} .ctile.on .cn{color:var(--amber2)}
+  .ctile.on .ce{transform:scale(1.16)}
+  /* budget segmented pills — $ / $$ / $$$, multi-select */
+  .pricerow{display:flex; gap:7px; margin-bottom:16px}
+  .pricepill{flex:1; border:1px solid var(--line); background:var(--panel); border-radius:12px; cursor:pointer;
+    padding:9px 4px; text-align:center; transition:.16s; user-select:none}
+  .pricepill:hover{border-color:var(--gold); transform:translateY(-2px)}
+  .pricepill .pp{font-size:16px; font-weight:800; letter-spacing:1px; color:#6a5f4d; transition:.16s}
+  .pricepill .pl{font-size:9.5px; color:var(--dim); font-weight:600; margin-top:2px}
+  .pricepill.on{background:linear-gradient(160deg,rgba(245,200,122,.22),rgba(245,200,122,.05)); border-color:var(--gold);
+    box-shadow:0 4px 14px rgba(245,200,122,.16)}
+  .pricepill.on .pp{color:var(--gold)} .pricepill.on .pl{color:var(--muted)}
+  /* kind-of-place type pills (reuse .chip look, tighter row) */
+  .typerow{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px}
+  /* showing count + surprise-me */
+  .showing-bar{display:flex; align-items:center; justify-content:space-between; gap:10px; margin:2px 0 13px}
+  .showing2{font-size:12px; color:var(--dim)} .showing2 b{color:var(--amber2); font-size:15px; font-weight:800}
+  .surprise{border:1px solid rgba(91,209,201,.42); background:rgba(91,209,201,.1); color:var(--cyan);
+    font-family:inherit; font-weight:700; font-size:12px; padding:7px 13px; border-radius:10px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:6px; transition:.16s; white-space:nowrap}
+  .surprise:hover{background:rgba(91,209,201,.2); transform:translateY(-1px)}
+  .surprise:active{transform:scale(.96)}
+  .surprise .di{display:inline-block; transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
+  .surprise:hover .di{transform:rotate(-18deg)}
+  /* "your list" (been / want-to-try) filter pills */
+  .listrow{display:flex; gap:7px; margin-bottom:14px}
+  .listpill{flex:1; border:1px solid var(--line); background:var(--panel); border-radius:11px; cursor:pointer;
+    padding:8px 6px; text-align:center; font-size:12px; font-weight:600; color:var(--muted); transition:.15s; user-select:none}
+  .listpill:hover{color:var(--text); transform:translateY(-1px)}
+  .listpill.want.on{background:rgba(245,200,122,.2); border-color:var(--gold); color:var(--gold)}
+  .listpill.been.on{background:rgba(111,207,127,.18); border-color:rgba(111,207,127,.5); color:#9ae0a6}
+  .listpill .lpn{opacity:.6; font-weight:800; margin-left:3px}
+  /* avoid-traps toggle */
+  .trapstoggle{display:flex; align-items:center; gap:9px; margin:0 0 14px; padding:9px 12px; border-radius:11px;
+    border:1px solid var(--line); background:var(--panel); cursor:pointer; user-select:none; transition:.15s}
+  .trapstoggle:hover{border-color:var(--amber)}
+  .trapstoggle.on{background:rgba(255,107,107,.1); border-color:rgba(255,107,107,.4)}
+  .trapstoggle .tt-lbl{font-size:12.5px; font-weight:600; color:var(--muted); flex:1}
+  .trapstoggle.on .tt-lbl{color:#ff9b9b}
+  .trapstoggle .tt-sw{width:34px; height:19px; border-radius:20px; background:rgba(255,255,255,.12); position:relative; flex:0 0 34px; transition:.18s}
+  .trapstoggle .tt-sw::after{content:""; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:#cfc6b6; transition:.18s}
+  .trapstoggle.on .tt-sw{background:var(--red)}
+  .trapstoggle.on .tt-sw::after{left:17px; background:#fff}
+  /* been/want buttons (rows + popups) */
+  .mkbtn{border:1px solid var(--line); background:var(--panel); color:var(--muted); font-family:inherit;
+    font-weight:700; font-size:11px; padding:3px 8px; border-radius:7px; cursor:pointer; transition:.12s; white-space:nowrap}
+  .mkbtn:hover{color:var(--text); border-color:var(--amber)}
+  .mkbtn.on.want{background:rgba(245,200,122,.2); border-color:var(--gold); color:var(--gold)}
+  .mkbtn.on.been{background:rgba(111,207,127,.18); border-color:rgba(111,207,127,.5); color:#9ae0a6}
+  .mkbar{display:flex; gap:7px; margin-top:8px}
+  .mkbar .mkbtn{flex:1; text-align:center; padding:6px 8px}
+  .pdir{display:inline-block; margin-top:8px; color:var(--cyan); font-size:12px; font-weight:600; text-decoration:none}
+  .pdir:hover{text-decoration:underline}
+  /* row states for marked spots */
+  .spot.m-want{border-color:rgba(245,200,122,.4)}
+  .spot.m-been{opacity:.72}
+  .spot.m-been:hover{opacity:1}
+  .spot.hovered{border-color:var(--amber); background:var(--panel2)}
+  /* pin mark badges (top-left shoulder; cost pip is top-right) */
+  .pin .mk{position:absolute; top:-7px; left:-7px; transform:rotate(-45deg); font-size:9px; font-weight:800; line-height:1;
+    width:15px; height:15px; display:grid; place-items:center; border-radius:50%; box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none}
+  .pin .mk.want{background:var(--gold); color:#1a140d}
+  .pin .mk.been{background:var(--green); color:#0f2a15}
+  /* row-hover → pin pulse */
+  .pin.pulse{transform:rotate(45deg) scale(1.3)!important; z-index:9000!important;
+    box-shadow:0 0 0 4px rgba(245,200,122,.5),0 8px 22px rgba(0,0,0,.6)!important}
+
+  .region-h{
+    font-family:"Playfair Display",serif; font-size:16px; font-weight:700; color:var(--amber2);
+    margin:18px 0 9px; padding-bottom:6px; border-bottom:1px solid var(--line);
+    display:flex; align-items:baseline; justify-content:space-between; gap:10px;
+  }
+  .region-h .rn{opacity:.5; font-family:Inter,sans-serif; font-size:11.5px; font-weight:600; margin-left:6px}
+  .plan-region{
+    font-family:Inter,sans-serif; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;
+    color:var(--cyan); background:rgba(91,209,201,.12); border:1px solid rgba(91,209,201,.35);
+    padding:4px 10px; border-radius:7px; transition:.12s;
+  }
+  .plan-region:hover{background:rgba(91,209,201,.22); color:#cfeee9}
+  .spot{
+    display:flex; gap:11px; padding:11px; border-radius:12px; cursor:pointer; margin-bottom:7px;
+    border:1px solid transparent; transition:.15s; background:var(--panel);
+  }
+  .spot{animation:rowin .3s ease both}
+  @keyframes rowin{from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:none}}
+  .spot:hover{border-color:var(--line); background:var(--panel2); transform:translateX(-2px)}
+  .spot.active{border-color:var(--amber); background:var(--panel2)}
+  .spot .ico{
+    width:38px; height:38px; flex:0 0 38px; border-radius:10px; display:grid; place-items:center;
+    font-size:19px; background:rgba(224,164,88,.13); border:1px solid rgba(224,164,88,.25);
+  }
+  .spot.tk .ico{background:rgba(255,93,125,.13); border-color:rgba(255,93,125,.3)}
+  .spot img.ico{object-fit:cover}
+  .spot .meta{min-width:0; flex:1}
+  .spot .nm{font-weight:600; font-size:14px; margin:0 0 2px; display:flex; align-items:center; gap:7px}
+  .spot .nm .tag{font-size:9.5px; font-weight:700; padding:1px 6px; border-radius:5px; text-transform:uppercase; letter-spacing:.4px}
+  .tag.tiktok{background:rgba(255,93,125,.18); color:#ff8fa6}
+  .spot .why{color:var(--muted); font-size:12px; line-height:1.45; margin:0}
+  .spot .row2{display:flex; gap:8px; align-items:center; margin-top:5px; font-size:11px; color:var(--dim); flex-wrap:wrap}
+  .trapbadge{font-weight:700; padding:1px 7px; border-radius:5px; font-size:10px}
+  .trap-low{background:rgba(111,207,127,.16); color:#9ae0a6}
+  .trap-medium{background:rgba(245,200,122,.16); color:var(--gold)}
+  .trap-high{background:rgba(255,107,107,.16); color:#ff9b9b}
+  .apv-bar{display:flex; gap:6px; margin-top:8px; align-items:center}
+  .apv{font-size:11px; font-weight:700; padding:4px 10px; border-radius:7px; cursor:pointer; border:1px solid var(--line);
+    background:var(--panel); color:var(--muted); font-family:inherit; transition:.15s}
+  .apv:hover{color:var(--text); border-color:var(--amber)}
+  .apv.on{background:rgba(111,207,127,.18); color:#9ae0a6; border-color:rgba(111,207,127,.45)}
+  .apv.hide:hover{border-color:var(--red); color:#ff9b9b}
+  .apv-state{font-size:11px; color:var(--dim); margin-right:2px}
+  .spot.hidden-spot{opacity:.5}
+  .spot.approved-spot{border-color:rgba(111,207,127,.35)}
+  .spot.selected{border-color:var(--cyan); background:rgba(91,209,201,.10)}
+  .selbtn{font-size:11px; font-weight:700; padding:3px 9px; border-radius:7px; cursor:pointer; border:1px solid var(--line);
+    background:var(--panel); color:var(--muted); font-family:inherit; transition:.12s; white-space:nowrap}
+  .selbtn:hover{color:var(--text); border-color:var(--cyan)}
+  .selbtn.on{background:rgba(91,209,201,.18); color:var(--cyan); border-color:rgba(91,209,201,.5)}
+  .selbar{position:sticky; top:-18px; z-index:6; margin:-18px -16px 12px; padding:13px 16px;
+    background:linear-gradient(180deg,#20262a,#1a1f22); border-bottom:1px solid rgba(91,209,201,.3);
+    display:flex; align-items:center; gap:10px}
+  .selbar b{color:var(--cyan); font-size:16px}
+  .selbar .lbl{font-size:13px; color:var(--text); font-weight:600; flex:1}
+  .selbar-build{border:0; cursor:pointer; font-family:inherit; font-weight:700; font-size:12.5px; color:#10201e;
+    padding:8px 13px; border-radius:9px; background:linear-gradient(135deg,#7fe0d6,var(--cyan))}
+  .selbar-clear{border:1px solid var(--line); background:transparent; color:var(--muted); font-family:inherit;
+    font-weight:600; font-size:12px; padding:8px 11px; border-radius:9px; cursor:pointer}
+  .selbar-clear:hover{color:var(--text)}
+  .sentinel{height:8px}
+
+  /* ============ itinerary sidebar ============ */
+  .trip-pick{width:100%; padding:11px 12px; border-radius:11px; background:var(--panel); color:var(--text);
+    border:1px solid var(--line); font-family:inherit; font-size:13.5px; margin-bottom:14px; cursor:pointer}
+  .trip-summary{font-size:13px; color:var(--muted); line-height:1.55; background:var(--panel); border:1px solid var(--line);
+    border-radius:12px; padding:13px; margin-bottom:16px}
+  .trip-summary b{color:var(--amber2)}
+  .stop{display:flex; gap:13px; margin-bottom:4px; cursor:pointer; padding:4px; border-radius:10px}
+  .stop:hover{background:var(--panel)}
+  .stop .num-wrap{display:flex; flex-direction:column; align-items:center}
+  .stop .num{width:30px; height:30px; flex:0 0 30px; border-radius:50%; display:grid; place-items:center;
+    font-weight:800; font-size:14px; color:#1a140d; background:linear-gradient(135deg,var(--gold),var(--amber))}
+  .stop .stem{width:2px; flex:1; background:linear-gradient(var(--amber),rgba(224,164,88,.15)); margin:3px 0; min-height:18px}
+  .stop:last-child .stem{display:none}
+  .stop .body{padding-bottom:16px; min-width:0; flex:1}
+  .stop .body h4{margin:4px 0 2px; font-size:15px; font-weight:700}
+  .stop .body .days{font-size:11.5px; color:var(--amber2); font-weight:600; margin-bottom:5px}
+  .stop .body p{margin:0; font-size:12.5px; color:var(--muted); line-height:1.5}
+  .costbox{margin-top:14px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:13px; font-size:12.5px}
+  .costbox h4{margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.6px; color:var(--dim)}
+  .costbox .cr{display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed var(--line)}
+  .costbox .cr:last-child{border:0}
+  .costbox .cr span:first-child{color:var(--muted)} .costbox .cr span:last-child{color:var(--text); font-weight:600}
+
+  .empty{color:var(--dim); font-size:13px; text-align:center; padding:40px 16px; line-height:1.6}
+
+  /* ============ stop detail ============ */
+  .stopdetail .back{display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12.5px;
+    font-weight:700; cursor:pointer; padding:4px 0 10px}
+  .stopdetail .back:hover{color:var(--amber2)}
+  .stophero{width:100%; height:180px; border-radius:14px; object-fit:cover; background:#241b12; margin-bottom:13px; display:block}
+  .stophead{display:flex; align-items:center; gap:12px; margin-bottom:5px}
+  .stophead .num{width:34px; height:34px; flex:0 0 34px; border-radius:50%; display:grid; place-items:center;
+    font-weight:800; font-size:15px; color:#1a140d; background:linear-gradient(135deg,var(--gold),var(--amber))}
+  .stophead h3{margin:0; font-family:"Playfair Display",serif; font-size:22px}
+  .stopdays{color:var(--amber2); font-weight:600; font-size:12.5px; margin:0 0 12px 46px}
+  .stopnotes{font-size:13.5px; color:var(--text); line-height:1.6; margin-bottom:18px}
+  .stopspots-h{font-size:11px; text-transform:uppercase; letter-spacing:.7px; color:var(--dim); margin:0 0 11px}
+  .sdspot{display:flex; gap:11px; margin-bottom:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:9px}
+  .sdspot .ph,.sdspot img{width:66px; height:66px; flex:0 0 66px; border-radius:9px; object-fit:cover}
+  .sdspot .ph{background:rgba(224,164,88,.13); border:1px solid rgba(224,164,88,.25); display:grid; place-items:center; font-size:26px}
+  .sdspot .sdbody{min-width:0; flex:1}
+  .sdspot .nm{font-weight:600; font-size:13.5px; margin:0 0 3px; display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+  .sdspot .why{font-size:12px; color:var(--muted); line-height:1.45; margin:0}
+  .sdspot .tip{font-size:11.5px; color:#e9dcc6; background:rgba(224,164,88,.1); border-left:2px solid var(--amber); padding:4px 8px; border-radius:5px; margin-top:5px}
+  .pop img.pthumb{width:100%; height:104px; object-fit:cover; border-radius:8px; margin-bottom:8px; display:block}
+  .spot .ico.hasimg{background-size:cover; background-position:center; font-size:0; border:1px solid var(--line)}
+
+  /* ============ leaflet pin ============ */
+  .pin{
+    width:36px; height:36px; border-radius:50% 50% 50% 4px; transform:rotate(45deg);
+    display:grid; place-items:center; box-shadow:0 4px 11px rgba(0,0,0,.55); border:2px solid;
+    background:#2a2118; cursor:pointer; transition:transform .14s cubic-bezier(.34,1.56,.64,1), box-shadow .14s;
+  }
+  .pin span{transform:rotate(-45deg); font-size:17px; line-height:1; filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+  .pin.known{border-color:var(--amber); background:linear-gradient(135deg,#40301c,#241b12)}
+  .pin.tiktok{border-color:var(--tiktok); background:linear-gradient(135deg,#3a1a25,#241218)}
+  /* tiny price tag riding the pin's shoulder — $ / $$ / $$$ at a glance */
+  .pin .cost{
+    position:absolute; top:-7px; right:-7px; transform:rotate(-45deg);
+    font-size:8.5px; font-weight:800; letter-spacing:-.5px; line-height:1;
+    padding:2px 4px; border-radius:6px; color:#1a140d; background:var(--gold);
+    box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none;
+  }
+  .pin .cost.t2{background:var(--amber2)} .pin .cost.t3{background:#e8a0b0}
+  .pin.hot{box-shadow:0 0 0 4px rgba(255,107,107,.25),0 4px 10px rgba(0,0,0,.5)}
+  .pin.approved{box-shadow:0 0 0 3px rgba(111,207,127,.55),0 4px 10px rgba(0,0,0,.5)}
+  .pin.selected{box-shadow:0 0 0 3px var(--cyan),0 0 14px rgba(91,209,201,.6),0 4px 10px rgba(0,0,0,.5); z-index:8000}
+  .pin:hover,.pin.active{transform:rotate(45deg) scale(1.22); z-index:9999; box-shadow:0 8px 20px rgba(0,0,0,.6)}
+  .routenum{
+    width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-weight:800;
+    color:#1a140d; background:linear-gradient(135deg,var(--gold),var(--amber)); border:2px solid #fff;
+    box-shadow:0 3px 9px rgba(0,0,0,.5); font-size:14px;
+  }
+  /* area jump chips (over the map, top-center) */
+  #areasbar{
+    position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:1000;
+    display:flex; gap:7px; max-width:min(86%,900px); overflow-x:auto; padding:4px;
+    scrollbar-width:none; -webkit-overflow-scrolling:touch; touch-action:pan-x;
+  }
+  #areasbar::-webkit-scrollbar{display:none}
+  /* one-time swipe nudge for the mobile bottom sheet */
+  #sheetHint{
+    position:fixed; left:50%; bottom:150px; transform:translateX(-50%); z-index:1250;
+    background:linear-gradient(135deg,var(--amber),#c8863f); color:#1a140d; font-weight:700;
+    font-size:12.5px; padding:9px 15px; border-radius:22px; white-space:nowrap;
+    box-shadow:0 8px 22px rgba(0,0,0,.45); pointer-events:none;
+    animation:hintbob 1.5s ease-in-out infinite;
+  }
+  @keyframes hintbob{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-6px)}}
+  @media (prefers-reduced-motion:reduce){#sheetHint{animation:none}}
+  .areachip{
+    flex:0 0 auto; font-family:Inter,sans-serif; font-size:12px; font-weight:700; cursor:pointer;
+    padding:7px 13px; border-radius:20px; border:1px solid var(--line); color:var(--muted);
+    background:rgba(20,17,15,.88); box-shadow:0 3px 10px rgba(0,0,0,.4); transition:.15s; white-space:nowrap;
+  }
+  .areachip:hover{color:var(--text); border-color:var(--amber)}
+  .areachip.on{color:#1a140d; background:linear-gradient(135deg,var(--gold),var(--amber)); border-color:transparent}
+  .areachip .an{opacity:.6; font-weight:600; margin-left:3px}
+  /* home / fit-view map control */
+  .fitctl{
+    width:32px; height:32px; display:grid; place-items:center; background:#1d1916; color:var(--muted);
+    border:1px solid var(--line); border-radius:8px; cursor:pointer; font-size:15px; box-shadow:0 2px 8px rgba(0,0,0,.4);
+  }
+  .fitctl:hover{color:var(--text); border-color:var(--amber)}
+  /* marker-cluster theme (amber, matches the dark UI) */
+  .marker-cluster-small,.marker-cluster-medium,.marker-cluster-large{background:rgba(224,164,88,.25)!important}
+  .marker-cluster-small div,.marker-cluster-medium div,.marker-cluster-large div{background:linear-gradient(135deg,var(--gold),var(--amber))!important}
+  .marker-cluster div{color:#1a140d!important;font-weight:800}
+  .marker-cluster span{line-height:30px}
+  .leaflet-popup-content-wrapper{background:#1d1916; color:var(--text); border-radius:12px; border:1px solid var(--line)}
+  .leaflet-popup-tip{background:#1d1916}
+  .leaflet-popup-content{margin:13px 15px; font-family:Inter,sans-serif}
+  .pop h3{margin:0 0 4px; font-size:15px; font-family:"Playfair Display",serif}
+  .pop .pcity{color:var(--amber2); font-size:11.5px; font-weight:600; margin-bottom:7px}
+  .pop p{margin:6px 0; font-size:12.5px; color:var(--muted); line-height:1.5}
+  .pop .ptip{background:rgba(224,164,88,.1); border-left:2px solid var(--amber); padding:6px 9px; border-radius:6px; font-size:12px; color:#e9dcc6}
+  .pop a.tk{display:inline-block; margin-top:7px; color:var(--tiktok); font-size:12px; font-weight:600; text-decoration:none}
+
+  /* ============ modal ============ */
+  .overlay{position:fixed; inset:0; background:rgba(8,6,5,.7); backdrop-filter:blur(4px); z-index:5000;
+    display:none; align-items:center; justify-content:center; padding:20px}
+  .overlay.show{display:flex}
+  .modal{width:560px; max-width:100%; max-height:90vh; overflow-y:auto; background:linear-gradient(180deg,#221d19,#1a1613);
+    border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); padding:26px}
+  .modal h2{margin:0 0 4px; font-size:23px; font-family:"Playfair Display",serif}
+  .modal .lede{color:var(--muted); font-size:13px; margin:0 0 14px; line-height:1.5}
+  .buildscope{font-size:12.5px; font-weight:600; padding:9px 12px; border-radius:9px; margin-bottom:18px;
+    background:rgba(91,209,201,.12); color:var(--cyan); border:1px solid rgba(91,209,201,.3)}
+  .buildscope.all{background:var(--panel); color:var(--muted); border-color:var(--line)}
+  .fld{margin-bottom:16px}
+  .fld label{display:block; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:var(--dim); margin-bottom:7px}
+  .fld input,.fld select,.fld textarea{width:100%; padding:11px 13px; border-radius:10px; background:var(--panel);
+    border:1px solid var(--line); color:var(--text); font-family:inherit; font-size:14px}
+  .fld textarea{resize:vertical; min-height:62px}
+  .fld input:focus,.fld select:focus,.fld textarea:focus{outline:0; border-color:var(--amber)}
+  /* dark dropdown popup — the open <option> list was rendering white-on-white */
+  .fld select option{ background:var(--bg2); color:var(--text); }
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .modal-actions{display:flex; gap:11px; margin-top:8px}
+  .modal-actions button{flex:1; padding:13px; border-radius:11px; font-family:inherit; font-weight:700; font-size:14px; cursor:pointer; border:0; transition:.15s}
+  .ghost{background:var(--panel); color:var(--muted); border:1px solid var(--line)!important}
+  .ghost:hover{color:var(--text)}
+  .primary{background:linear-gradient(135deg,var(--gold),var(--amber)); color:#1a140d}
+  .primary:hover{transform:translateY(-1px)}
+  .step{font-size:12px; color:var(--dim); margin-top:16px; line-height:1.6; padding-top:14px; border-top:1px solid var(--line)}
+  .step b{color:var(--amber2)}
+  .closeX{position:absolute; top:16px; right:18px; cursor:pointer; color:var(--muted); font-size:22px; line-height:1}
+
+  /* ============ toast ============ */
+  .toast{position:fixed; bottom:26px; left:50%; transform:translateX(-50%) translateY(20px); opacity:0;
+    background:linear-gradient(135deg,var(--amber),#c8863f); color:#1a140d; font-weight:700; font-size:13.5px;
+    padding:13px 22px; border-radius:12px; box-shadow:var(--shadow); z-index:6000; transition:.3s; pointer-events:none}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+
+  @media (max-width:760px){
+    /* phone = app shell: full-screen map + a draggable bottom sheet (search/filters/
+       list). Swipe the handle down to see the map, up to browse. */
+    body{overflow:hidden}
+    header{gap:8px; padding:0 10px; height:56px}
+    .back{padding:8px 9px}
+    .title h1{font-size:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .toggle button{padding:7px 11px; font-size:12px}
+    .btn-suggest .lbl,.btn-build .lbl{display:none}          /* icon-only buttons on phone */
+    .btn-suggest,.btn-build{padding:9px 12px}
+    .title .sub{display:none}
+    .wrap{display:block; height:auto}
+    #map{height:calc(100vh - 56px); height:calc(100dvh - 56px); width:100%}
+    /* ---- bottom sheet ---- */
+    .sidebar{
+      position:fixed; left:0; right:0; bottom:0; width:auto; height:88vh; height:88dvh;
+      border-left:0; border-top:0; border-radius:20px 20px 0 0;
+      box-shadow:0 -12px 34px rgba(0,0,0,.55);
+      padding:30px 14px 40px; z-index:1200;
+      transition:transform .34s cubic-bezier(.32,.72,0,1);
+      overscroll-behavior:contain;
+      /* transform is set entirely from JS (initSheet) — no CSS transform, so the
+         inline value always wins and the transition animates cleanly */
+    }
+    .sidebar.dragging{transition:none}
+    .sidebar::before{                                       /* grab handle */
+      content:""; position:absolute; top:10px; left:50%; transform:translateX(-50%);
+      width:42px; height:5px; border-radius:3px; background:rgba(255,255,255,.32);
+    }
+    .selbar{top:-30px}
+    #areasbar{top:10px; max-width:94%}
+  }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="destination_picker.html" aria-label="Vibe Finder home"><span class="bdot">◍</span> Vibe Finder</a>
+  <a class="back" href="destination_picker.html">&larr; All</a>
+  <div class="title"><h1 class="serif" id="cname">Loading…</h1><span class="sub" id="csub"></span></div>
+  <div class="spacer"></div>
+  <div class="toggle" role="tablist">
+    <button id="tbExplore" class="on" role="tab" onclick="setView('explore')">Explore</button>
+    <button id="tbItin" role="tab" onclick="setView('itinerary')">Itinerary</button>
+  </div>
+  <button class="btn-suggest" onclick="openSuggest()"><span class="bi">＋</span> <span class="lbl">Suggest a spot</span></button>
+  <button class="btn-build" onclick="openBuild()"><span class="bi">✦</span> <span class="lbl">Build itinerary</span></button>
+</header>
+
+<div class="wrap">
+  <div id="map"></div>
+  <aside class="sidebar" id="sidebar" aria-label="Spots list"></aside>
+</div>
+
+<!-- Build modal -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="buildTitle">
+  <div class="modal" style="position:relative">
+    <div class="closeX" onclick="closeBuild()" onkeydown="if(event.key==='Enter')closeBuild()" role="button" tabindex="0" aria-label="Close">&times;</div>
+    <h2 class="serif" id="buildTitle">Build an itinerary</h2>
+    <p class="lede">A couple of questions and we'll hand you a ready-to-paste prompt. Drop it into ChatGPT or Claude and it plans the whole route for you.</p>
+    <div id="buildScope" class="buildscope all"></div>
+    <div class="grid2">
+      <div class="fld"><label>How many days?</label><input type="number" id="qDays" value="10" min="2" max="60"></div>
+      <div class="fld"><label>When</label><select id="qMonth"></select></div>
+    </div>
+    <div class="grid2">
+      <div class="fld"><label>Who's going</label><select id="qWho">
+        <option>Solo</option><option selected>Couple</option><option>Friends</option><option>Family</option>
+      </select></div>
+      <div class="fld"><label>Pace</label><select id="qPace">
+        <option>Relaxed</option><option selected>Balanced</option><option>Packed</option>
+      </select></div>
+    </div>
+    <div class="fld"><label>Style</label><select id="qStyle">
+      <option>One home base + day trips</option><option selected>Road-trip / multi-stop</option><option>Mix</option>
+    </select></div>
+    <div class="fld"><label>Must-dos or anything specific (optional)</label>
+      <textarea id="qNotes" placeholder="e.g. has to include the Dolomites, prefer trains over driving, big on food…"></textarea></div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeBuild()">Cancel</button>
+      <button class="primary" onclick="copyPrompt()">Copy prompt for Claude</button>
+    </div>
+    <div class="step"><b>Then:</b> paste it into ChatGPT or Claude and it builds your day-by-day route, costs, and flights. The <b>Itinerary</b> tab here shows a few ready-made sample routes too.</div>
+  </div>
+</div>
+
+<!-- Suggest-a-spot modal -->
+<div class="overlay" id="suggestOverlay" role="dialog" aria-modal="true" aria-labelledby="suggestTitle">
+  <div class="modal" style="position:relative;width:480px">
+    <div class="closeX" onclick="closeSuggest()" onkeydown="if(event.key==='Enter')closeSuggest()" role="button" tabindex="0" aria-label="Close">&times;</div>
+    <h2 class="serif" id="suggestTitle">Suggest a spot</h2>
+    <p class="lede">Know somewhere great we're missing? Tell us — we read every one and add the good ones to the map.</p>
+    <div class="fld"><label>Place name *</label><input id="sgPlace" placeholder="e.g. Le Gourmand" autocomplete="off"></div>
+    <div class="grid2">
+      <div class="fld"><label>City</label><input id="sgCity" placeholder="Toronto" autocomplete="off"></div>
+      <div class="fld"><label>Country</label><input id="sgCountry" autocomplete="off"></div>
+    </div>
+    <div class="grid2">
+      <div class="fld"><label>Kind of place</label><select id="sgType">
+        <option value="food">Food / drink</option><option value="view">View / photo</option>
+        <option value="nature">Nature</option><option value="beach">Beach</option>
+        <option value="city">City / landmark</option><option value="activity">Activity</option>
+        <option value="hotel">Stay</option><option value="other">Other</option>
+      </select></div>
+      <div class="fld"><label>Your email (optional)</label><input id="sgContact" type="email" placeholder="if you want a reply" autocomplete="off"></div>
+    </div>
+    <div class="fld"><label>Why's it worth it?</label><textarea id="sgNote" placeholder="What makes it special — the dish, the view, the vibe…"></textarea></div>
+    <div class="fld"><label>Link (optional)</label><input id="sgLink" placeholder="TikTok / Instagram / Google Maps link" autocomplete="off"></div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeSuggest()">Cancel</button>
+      <button class="primary" onclick="submitSuggestion()">Send suggestion</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" aria-live="polite"></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/markercluster/leaflet.markercluster.js"></script>
+<script>
+/* =====================================================================
+   Country Detail Map v3 — rebuilt 2026-07-01.
+   Same API + inbound contracts as v2 (see Travel/CLAUDE.md):
+     GET /api/spots?country=  ·  GET /api/trip?file=  ·  POST /api/spot_status
+     URL in:  ?c=<slug>[&flat=&flng=[&fcity=]]   (orbit.html dive contract)
+     URL out: ?f=<type>&cz=<cuisine>&q=<search>  (shareable filter state, replaceState)
+   Perf contract at 300+ pins: markers built once + bulk addLayers; cluster
+   holds to zoom 16; sidebar renders in chunks; clicks are surgical updates.
+   ===================================================================== */
+
+/* ---------- constants ---------- */
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const TYPE_EMOJI={food:"🍝",view:"📸",nature:"🏔️",beach:"🏖️",city:"🏛️",activity:"🎟️",hotel:"🛏️",neighborhood:"🏘️",general:"📍",region:"🗺️"};
+const CUISINE_EMOJI={pizza:"🍕",burgers:"🍔",japanese:"🍣",chinese:"🥟",korean:"🍲",thai:"🍛",vietnamese:"🍜",indian:"🫓",italian:"🍝",mexican:"🌮",caribbean:"🍗","middle-eastern":"🥙",greek:"🫒",french:"🥖",steak:"🥩",seafood:"🦞",sandwiches:"🥪",brunch:"🍳",bakery:"🥐",dessert:"🍦",cafe:"☕",bars:"🍸","fine-dining":"✨",healthy:"🥗",bbq:"🍖",activity:"🎨",other:"🍽️"};
+const CHUNK=60;          // sidebar rows appended per render chunk
+const qs=new URLSearchParams(location.search);
+const SLUG=(qs.get("c")||"italy").toLowerCase();
+// PUBLIC BUILD — paste your Google Apps Script /exec URL here to switch the
+// suggestion box on (see vibefinder-public/SUGGESTION_BOX_SETUP.md). Empty = "opening soon".
+const SUGGEST_URL="https://script.google.com/macros/s/AKfycbytQ7cYEJ8G1EOxLr1cMFFBrkI5i-qo-od_3-5IW3TwkanIkBeeFB1ytIMMkNOV1Oq8/exec";
+// apply the saved map theme immediately (script sits at end of body) so the tiles
+// paint in the right theme with no flash. Default = dark.
+try{ if(localStorage.getItem("vf_map_theme")==="light") document.body.classList.add("map-light"); }catch(_){}
+
+/* ---------- state ---------- */
+let MAP, DATA, EXPLORE_LAYER, ROUTE_LAYER, OUTLINE_LAYER, OUTLINE_BOUNDS=null;
+let VIEW="explore", ACTIVE_FILTER="all", QUERY="", CURRENT_TRIP=null;
+let HIDE_TRAPS=false, MARK_FILTER="";   // "" | "want" | "been"
+let AREA_FILTER=null, AREA_IDX=-1;      // set of spot ids for the active area chip (null = All)
+const CUISINE=new Set();   // multi-select "craving" cuisines (empty = any)
+const COST=new Set();      // multi-select price tiers "$"/"$$"/"$$$" (empty = any)
+// personal per-spot marks (been / want-to-try), saved on this machine per country
+const MARKS=(function(){ try{return JSON.parse(localStorage.getItem("vf_marks_"+SLUG))||{};}catch(_){return {};} })();
+const MARKERS={};              // id -> Leaflet marker, built once
+const SELECTED=new Set();
+let LIST_ITEMS=[];             // flattened [ {h:group,n} | spot ] render list
+let LIST_POS=0;                // how many items are in the DOM
+let IO=null;                   // IntersectionObserver for chunked rendering
+
+/* ---------- utils ---------- */
+function emoji(t){return TYPE_EMOJI[t]||"📍";}
+// pin/row glyph: prefer the specific cuisine emoji (🍕🍣🌮) over the generic type
+// emoji so a food-dense map reads at a glance instead of a field of identical 🍝.
+function glyph(s){return (s.cuisine&&CUISINE_EMOJI[s.cuisine])||TYPE_EMOJI[s.type]||"📍";}
+function costPip(s){
+  const t=(s.cost_tier||"").trim();
+  if(t!=="$"&&t!=="$$"&&t!=="$$$") return "";
+  const cls=t==="$$$"?"t3":t==="$$"?"t2":"t1";
+  return `<span class="cost ${cls}">${t}</span>`;
+}
+/* personal marks (been / want-to-try) */
+function markOf(id){return MARKS[id]||"";}
+function saveMarks(){ try{localStorage.setItem("vf_marks_"+SLUG,JSON.stringify(MARKS));}catch(_){} }
+function setMark(id,status){
+  if(MARKS[id]===status) delete MARKS[id]; else MARKS[id]=status;
+  saveMarks();
+  const s=DATA.spots.find(x=>x.id===id), m=MARKERS[id];
+  if(m){ m.setIcon(makeIcon(s)); if(m.getPopup()) m.setPopupContent(popupHTML(s)); }
+  renderExploreSidebar(true);   // updates row state + the "your list" counts/filter
+}
+function markButtons(s){
+  const mk=markOf(s.id);
+  return `<div class="mkbar">
+    <button class="mkbtn ${mk==='want'?'on want':''}" onclick="event.stopPropagation();setMark('${esc(s.id)}','want')">★ Want to try</button>
+    <button class="mkbtn ${mk==='been'?'on been':''}" onclick="event.stopPropagation();setMark('${esc(s.id)}','been')">✓ Been</button>
+  </div>`;
+}
+function dirLink(s){
+  return `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`;
+}
+/* row hover ⇄ map pin emphasis */
+function pulsePin(id,on){
+  try{ const el=document.querySelector('.leaflet-marker-pane .pin[data-id="'+CSS.escape(id)+'"]'); if(el) el.classList.toggle("pulse",on); }catch(_){}
+}
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function monthLabel(m){ // handles numeric (5) and name-string ("May") best_months
+  if(typeof m==="number") return (MONTHS[m-1]||"").slice(0,3);
+  return String(m).slice(0,3);
+}
+function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms);};}
+// (no thumbAt() URL-rewriting here on purpose — Wikimedia 400s on disallowed thumb
+//  sizes; always use the cached image URL exactly as fetched. See Travel/CLAUDE.md.)
+
+/* Sync the OUTBOUND filter state into the URL so a filtered view is shareable
+   and survives reload. Inbound-only params (flat/flng/fcity) are consumed at
+   boot and intentionally not re-written. */
+function syncURL(){
+  const p=new URLSearchParams();
+  p.set("c",SLUG);
+  if(ACTIVE_FILTER!=="all") p.set("f",ACTIVE_FILTER);
+  if(CUISINE.size) p.set("cz",[...CUISINE].join(","));
+  if(COST.size) p.set("pr",[...COST].join(","));
+  if(HIDE_TRAPS) p.set("nt","1");
+  if(MARK_FILTER) p.set("mk",MARK_FILTER);
+  if(QUERY) p.set("q",QUERY);
+  if(AREA_IDX>-1) p.set("ar",AREA_IDX);
+  history.replaceState(null,"","country.html?"+p.toString());
+}
+
+/* ---------- map ---------- */
+function initMap(center){
+  MAP=L.map("map",{zoomControl:true,attributionControl:true,preferCanvas:true}).setView([center.lat||42,center.lng||12],6);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    subdomains:"abc", maxZoom:19, keepBuffer:2, updateWhenZooming:false
+  }).addTo(MAP);
+  OUTLINE_LAYER=L.layerGroup().addTo(MAP);
+  // disableClusteringAtZoom 16: zoom 13 used to dump 200+ animated divIcon markers at
+  // once downtown = the big lag. 16 = street level. Clusters spiderfy on tap.
+  EXPLORE_LAYER=L.markerClusterGroup({maxClusterRadius:50, disableClusteringAtZoom:16, showCoverageOnHover:false, spiderfyOnMaxZoom:true, chunkedLoading:true}).addTo(MAP);
+  ROUTE_LAYER=L.layerGroup();
+  // fit-view control (frame all pins again after wandering)
+  const Fit=L.Control.extend({options:{position:"topleft"},onAdd(){
+    const d=L.DomUtil.create("div","fitctl");
+    d.innerHTML="⌂"; d.title="Fit all pins"; d.setAttribute("role","button"); d.setAttribute("aria-label","Fit all pins");
+    L.DomEvent.on(d,"click",e=>{L.DomEvent.stop(e); fitView();});
+    return d;
+  }});
+  MAP.addControl(new Fit());
+  // light/dark map toggle (top-right) — persisted in localStorage
+  const Theme=L.Control.extend({options:{position:"topright"},onAdd(){
+    const d=L.DomUtil.create("div","fitctl themectl");
+    d.setAttribute("role","button"); d.setAttribute("tabindex","0");
+    const paint=()=>{ const light=document.body.classList.contains("map-light");
+      d.innerHTML=light?"🌙":"☀️"; d.title=light?"Switch to dark map":"Switch to light map";
+      d.setAttribute("aria-label",d.title); };
+    const flip=()=>{ document.body.classList.toggle("map-light");
+      try{localStorage.setItem("vf_map_theme",document.body.classList.contains("map-light")?"light":"dark");}catch(_){}
+      paint(); };
+    paint();
+    L.DomEvent.on(d,"click",e=>{L.DomEvent.stop(e); flip();});
+    L.DomEvent.on(d,"keydown",e=>{ if(e.key==="Enter"||e.key===" "){L.DomEvent.stop(e); flip();} });
+    return d;
+  }});
+  MAP.addControl(new Theme());
+}
+function drawOutline(){
+  OUTLINE_BOUNDS=null;
+  if(!DATA.outline) return;
+  try{
+    const gj=L.geoJSON(DATA.outline,{interactive:false,style:{color:"#c8651b",weight:2,opacity:.9,fill:true,fillColor:"#e0a458",fillOpacity:.06}});
+    gj.addTo(OUTLINE_LAYER);
+    OUTLINE_BOUNDS=gj.getBounds();
+  }catch(e){}
+}
+function fitView(){
+  // Smart default: if one area holds most of the pins (Canada → Toronto), open there;
+  // otherwise frame everything (USA's 7 pins span Honolulu→NYC — show them all).
+  if(DATA.spots && DATA.spots.length){
+    if(AREAS.length && AREAS[0].spots.length >= DATA.spots.length*0.6){ flyToArea(0); return; }
+    fitToSpots(); return;
+  }
+  if(OUTLINE_BOUNDS&&OUTLINE_BOUNDS.isValid()){ MAP.fitBounds(OUTLINE_BOUNDS,{padding:[28,28]}); }
+}
+function fitToSpots(){
+  const b=DATA.bounds;
+  if(b){MAP.fitBounds([[b.min_lat,b.min_lng],[b.max_lat,b.max_lng]],{padding:[50,50]});}
+}
+
+/* ---------- area jump chips ----------
+   Greedy geographic clustering of the pins (~60 km), named by the dominant city.
+   Gives every country consistent "jump between areas" nav: Canada = Toronto ·
+   Niagara · Elora · Muskoka…, USA = New York · LA · Sedona · Hawaii… */
+let AREAS=[];
+function buildAreas(){
+  const R=0.6; // ~60 km in degrees latitude (close enough for grouping)
+  const cl=[];
+  DATA.spots.forEach(s=>{
+    if(s.lat==null||s.lng==null) return;
+    let best=null,bd=1e9;
+    cl.forEach(c=>{
+      const d=Math.hypot(s.lat-c.lat, (s.lng-c.lng)*Math.cos(s.lat*Math.PI/180));
+      if(d<bd){bd=d; best=c;}
+    });
+    if(best && bd<=R){ best.spots.push(s);
+      best.lat=best.spots.reduce((a,x)=>a+x.lat,0)/best.spots.length;
+      best.lng=best.spots.reduce((a,x)=>a+x.lng,0)/best.spots.length;
+    } else cl.push({lat:s.lat,lng:s.lng,spots:[s]});
+  });
+  cl.forEach(c=>{
+    const names={};
+    c.spots.forEach(s=>{const n=(s.city||"").trim(); if(n) names[n]=(names[n]||0)+1;});
+    c.name=Object.keys(names).sort((a,b)=>names[b]-names[a])[0]||(c.spots[0].name||"Area");
+  });
+  AREAS=cl.sort((a,b)=>b.spots.length-a.spots.length).slice(0,9);
+}
+function areaBounds(c){
+  const lats=c.spots.map(s=>s.lat), lngs=c.spots.map(s=>s.lng);
+  return [[Math.min(...lats),Math.min(...lngs)],[Math.max(...lats),Math.max(...lngs)]];
+}
+// Camera-only fly (used by the smart "open on the dominant area" default so the
+// list still shows everything on first load — only an explicit chip click filters it).
+function flyToArea(i){
+  const c=AREAS[i]; if(!c) return;
+  if(c.spots.length===1){ MAP.flyTo([c.spots[0].lat,c.spots[0].lng],12,{duration:.8}); }
+  else MAP.flyToBounds(areaBounds(c),{padding:[60,60],maxZoom:13,duration:.8});
+  document.querySelectorAll(".areachip").forEach((el,k)=>el.classList.toggle("on",k===i+1));
+}
+function fitArea(i){
+  if(!AREAS[i]) return;
+  flyToArea(i);
+  AREA_IDX=i; AREA_FILTER=new Set(AREAS[i].spots.map(s=>s.id));
+  syncURL(); renderPins(); renderExploreSidebar();
+}
+function clearAreaFilter(){
+  AREA_IDX=-1; AREA_FILTER=null;
+  fitToSpots(); sheetPeek();
+  document.querySelectorAll(".areachip").forEach((e,k)=>e.classList.toggle("on",k===0));
+  syncURL(); renderPins(); renderExploreSidebar();
+}
+function renderAreasBar(){
+  const old=document.getElementById("areasbar"); if(old) old.remove();
+  if(AREAS.length<2) return;   // single-area countries don't need jump nav
+  const bar=document.createElement("div");
+  bar.id="areasbar"; bar.setAttribute("role","group"); bar.setAttribute("aria-label","Jump to area");
+  let h=`<button class="areachip" onclick="clearAreaFilter()">All</button>`;
+  AREAS.forEach((c,i)=>{ h+=`<button class="areachip" onclick="fitArea(${i});sheetPeek()">${esc(c.name)} <span class="an">${c.spots.length}</span></button>`; });
+  bar.innerHTML=h;
+  document.getElementById("map").appendChild(bar);
+  // let the chip strip scroll horizontally on touch without Leaflet panning the map
+  if(window.L&&L.DomEvent){ L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar); }
+  bar.addEventListener("touchstart",e=>e.stopPropagation(),{passive:true});
+  bar.addEventListener("touchmove",e=>e.stopPropagation(),{passive:true});
+}
+// collapse the mobile bottom sheet so a tapped area/spot is visible on the map (no-op on desktop)
+function sheetPeek(){ if(window.__sheetSnap) window.__sheetSnap("collapsed"); }
+
+/* ---------- pins ---------- */
+function makeIcon(s){
+  const mk=markOf(s.id);
+  const cls="pin "+(s.source==="tiktok"?"tiktok":"known")+(s.trap==="high"?" hot":"")+(s.map_status==="approved"?" approved":"")+(SELECTED.has(s.id)?" selected":"");
+  const mkBadge=mk==="want"?`<span class="mk want">★</span>`:mk==="been"?`<span class="mk been">✓</span>`:"";
+  return L.divIcon({className:"",html:`<div class="${cls}" data-id="${esc(s.id)}"><span>${glyph(s)}</span>${costPip(s)}${mkBadge}</div>`,
+    iconSize:[36,36],iconAnchor:[18,36],popupAnchor:[0,-34]});
+}
+function makePin(s){
+  const m=L.marker([s.lat,s.lng],{icon:makeIcon(s)}).bindPopup(popupHTML(s),{maxWidth:280});
+  m.on("click",()=>highlightSpot(s.id));
+  m.on("mouseover",()=>{ const row=document.getElementById("row-"+s.id); if(row) row.classList.add("hovered"); });
+  m.on("mouseout",()=>{ const row=document.getElementById("row-"+s.id); if(row) row.classList.remove("hovered"); });
+  return m;
+}
+// Refresh ONE marker's icon (selection ring / approved state) without rebuilding the layer.
+function refreshMarkerIcon(id){
+  const s=DATA.spots.find(x=>x.id===id), m=MARKERS[id];
+  if(s&&m) m.setIcon(makeIcon(s));
+}
+function popupHTML(s){
+  const trap=s.trap?`<span class="trapbadge trap-${s.trap}">${s.trap} trap</span>`:"";
+  const months=(s.best_months&&s.best_months.length)?`<span style="color:var(--dim);font-size:11px">best: ${s.best_months.map(monthLabel).join(", ")}</span>`:"";
+  return `<div class="pop">${s.img?`<img class="pthumb" src="${esc(s.img)}" alt="">`:""}<h3>${esc(s.name)}</h3>
+    <div class="pcity">${esc(s.city||"")} ${s.cuisine?"· "+(CUISINE_EMOJI[s.cuisine]||"")+" "+esc(s.cuisine):""} ${s.cost_tier?"· "+esc(s.cost_tier):""}</div>
+    ${s.why?`<p>${esc(s.why)}</p>`:""}
+    ${s.tip?`<div class="ptip">${esc(s.tip)}</div>`:""}
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${trap}${months}</div>
+    ${(s.lat!=null&&s.lng!=null)?`<a class="pdir" href="${dirLink(s)}" target="_blank" rel="noopener">↗ Directions</a>`:""}
+    ${s.source==="tiktok"&&s.url?`<a class="tk" href="${esc(s.url)}" target="_blank" rel="noopener" style="margin-left:12px">▶ watch the TikTok</a>`:""}
+    ${markButtons(s)}
+    ${approveControls(s)}
+  </div>`;
+}
+function approveControls(s){ return ""; }   /* public build: read-only, no approve/hide */
+function renderPins(){
+  // Markers are built ONCE and cached; filtering swaps membership via bulk addLayers.
+  DATA.spots.forEach(s=>{ if(!MARKERS[s.id]) MARKERS[s.id]=makePin(s); });
+  const list=DATA.spots
+    .filter(s=>passFilter(s) && !(s.source==="tiktok" && s.map_status==="hidden"))
+    .map(s=>MARKERS[s.id]);
+  EXPLORE_LAYER.clearLayers();
+  EXPLORE_LAYER.addLayers(list);
+}
+
+/* ---------- filtering ---------- */
+function matchesQuery(s){
+  if(!QUERY) return true;
+  const hay=(s.name+" "+(s.city||"")+" "+(s.neighborhood||"")+" "+(s.cuisine||"")+" "+(s.why||"")).toLowerCase();
+  return QUERY.split(/\s+/).every(w=>hay.indexOf(w)>-1);
+}
+function passFilter(s){
+  if(!matchesQuery(s)) return false;
+  if(AREA_FILTER && !AREA_FILTER.has(s.id)) return false;
+  if(HIDE_TRAPS && (s.trap==="medium"||s.trap==="high")) return false;
+  if(MARK_FILTER && markOf(s.id)!==MARK_FILTER) return false;
+  if(CUISINE.size && !CUISINE.has(s.cuisine||"")) return false;
+  if(COST.size && !COST.has((s.cost_tier||"").trim())) return false;
+  if(ACTIVE_FILTER==="all")return true;
+  if(ACTIVE_FILTER==="known")return s.source==="known";
+  if(ACTIVE_FILTER==="tiktok")return s.source==="tiktok";
+  return s.type===ACTIVE_FILTER;
+}
+function setFilter(f){ACTIVE_FILTER=f; syncURL(); renderPins(); renderExploreSidebar();}
+function toggleSet(set,v){ set.has(v)?set.delete(v):set.add(v); }
+function setCuisine(c){toggleSet(CUISINE,c); syncURL(); renderPins(); renderExploreSidebar();}
+function setCost(t){toggleSet(COST,t); syncURL(); renderPins(); renderExploreSidebar();}
+function toggleTraps(){HIDE_TRAPS=!HIDE_TRAPS; syncURL(); renderPins(); renderExploreSidebar(true);}
+function setMarkFilter(v){MARK_FILTER=(MARK_FILTER===v?"":v); syncURL(); renderPins(); renderExploreSidebar(true);}
+const onSearch=debounce(v=>{
+  QUERY=v.trim().toLowerCase(); syncURL(); renderPins(); renderExploreSidebar(true);
+},160);
+function clearSearch(){
+  QUERY=""; syncURL(); renderPins(); renderExploreSidebar();
+}
+
+/* ---------- sidebar (explore) ---------- */
+/* Group label: curated spots keep their hand-written region; TikTok spots group by
+   neighbourhood (falls back to city) so 200+ food saves browse by area, not one blob. */
+function groupOf(s){
+  if(s.region) return s.region;
+  if(s.source==="tiktok") return s.neighborhood||s.city||"From your TikTok saves";
+  return "Other";
+}
+function spotRowHTML(s){
+  const trap=s.trap?`<span class="trapbadge trap-${s.trap}">${s.trap}</span>`:"";
+  const tk=s.source==="tiktok"?`<span class="tag tiktok">TikTok</span>`:"";
+  const stateCls=s.source==="tiktok"?(s.map_status==="hidden"?" hidden-spot":(s.map_status==="approved"?" approved-spot":"")):"";
+  const isSel=SELECTED.has(s.id);
+  const mk=markOf(s.id);
+  const selBtn=`<button class="selbtn ${isSel?'on':''}" data-act="sel" data-id="${esc(s.id)}">${isSel?'✓ Added':'＋ Add'}</button>`;
+  const markBtns=`<button class="mkbtn ${mk==='want'?'on want':''}" data-act="mark" data-id="${esc(s.id)}" data-mark="want" title="Want to try">★</button><button class="mkbtn ${mk==='been'?'on been':''}" data-act="mark" data-id="${esc(s.id)}" data-mark="been" title="Been here">✓</button>`;
+  const dir=(s.lat!=null&&s.lng!=null)?`<a class="pdir" style="margin-top:0;font-size:11px" data-act="dir" href="${dirLink(s)}" target="_blank" rel="noopener" title="Directions">↗</a>`:"";
+  const mkCls=mk?` m-${mk}`:"";
+  return `<div class="spot ${s.source==='tiktok'?'tk':''}${stateCls}${mkCls}${isSel?' selected':''}" id="row-${esc(s.id)}" data-act="fly" data-id="${esc(s.id)}">
+    ${s.img?`<img class="ico" loading="lazy" src="${esc(s.img)}" alt="">`:`<div class="ico">${glyph(s)}</div>`}
+    <div class="meta">
+      <p class="nm">${esc(s.name)} ${tk}</p>
+      <p class="why">${esc(s.why||(s.source==='tiktok'?'Saved from TikTok — click to locate.':''))}</p>
+      <div class="row2">${selBtn}${markBtns}${dir}${trap}${s.cuisine?`<span class="czbadge">${CUISINE_EMOJI[s.cuisine]||""} ${esc(s.cuisine)}</span>`:""}${s.cost_tier?`<span>${esc(s.cost_tier)}</span>`:""}${s.city?`<span>${esc(s.city)}</span>`:""}</div>
+      ${approveControls(s)}
+    </div></div>`;
+}
+function buildListItems(shown){
+  // curated region groups first (in first-encounter order), then TikTok area groups by size
+  const groups={}, order=[];
+  shown.forEach(s=>{
+    const g=groupOf(s);
+    if(!groups[g]){groups[g]=[]; order.push(g);}
+    groups[g].push(s);
+  });
+  const curated=order.filter(g=>groups[g][0].source!=="tiktok");
+  const tiktok=order.filter(g=>groups[g][0].source==="tiktok").sort((a,b)=>groups[b].length-groups[a].length);
+  const items=[];
+  [...curated,...tiktok].forEach(g=>{
+    items.push({h:g,n:groups[g].length});
+    groups[g].forEach(s=>items.push(s));
+  });
+  return items;
+}
+function renderExploreSidebar(keepScroll){
+  const sb=document.getElementById("sidebar");
+  if(!DATA.spots.length){
+    sb.innerHTML=`<div class="empty">No spots on the map for <b style="color:var(--amber2)">${esc(DATA.display_name)}</b> yet.<br><br>This country's map is coming soon — it's on the rollout list.</div>`;
+    return;
+  }
+  // capture live search state BEFORE the rebuild (raw text, focus, caret) — QUERY is
+  // the normalized (trimmed/lowercased) match string, never what we render back
+  const prevQ=document.getElementById("q");
+  const rawQ=prevQ?prevQ.value:QUERY;
+  const hadFocus=!!prevQ && document.activeElement===prevQ;
+  const caret=prevQ&&prevQ.selectionStart!=null?prevQ.selectionStart:rawQ.length;
+  const scrollY=keepScroll?sb.scrollTop:0;
+
+  /* --- header: selbar + search + chips --- */
+  const selbar=`<div id="selbarBox">${SELECTED.size?`<div class="selbar"><span class="lbl"><b>${SELECTED.size}</b> selected</span><button class="selbar-build" onclick="openBuild()">✦ Build itinerary</button><button class="selbar-clear" onclick="clearSelection()">Clear</button></div>`:""}</div>`;
+  const search=`<div class="searchbox ${rawQ?'hasq':''}" id="searchBox">
+    <span class="sic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span>
+    <input id="q" type="search" placeholder="Search spots — name, area, cuisine…" value="${esc(rawQ)}" aria-label="Search spots" autocomplete="off">
+    <button class="sclear" data-act="clearq" aria-label="Clear search">✕</button>
+  </div>`;
+  // counts computed against the OTHER active filters so tiles show live availability
+  const czCounts={}, costCounts={"$":0,"$$":0,"$$$":0}, typeCounts={};
+  let trapCount=0, wantCount=0, beenCount=0;
+  DATA.spots.forEach(s=>{
+    if(s.cuisine) czCounts[s.cuisine]=(czCounts[s.cuisine]||0)+1;
+    const ct=(s.cost_tier||"").trim(); if(ct in costCounts) costCounts[ct]++;
+    typeCounts[s.type]=(typeCounts[s.type]||0)+1;
+    if(s.trap==="medium"||s.trap==="high") trapCount++;
+    const mk=markOf(s.id); if(mk==="want") wantCount++; else if(mk==="been") beenCount++;
+  });
+  const czList=Object.entries(czCounts).sort((a,b)=>b[1]-a[1]);
+  const types=Object.keys(typeCounts);
+
+  let chips=`<div class="filterdeck">`;
+  // 1 — source segmented control
+  chips+=`<div class="seg" role="group" aria-label="Filter by source">
+    <button class="segbtn ${ACTIVE_FILTER==="all"?"on":""}" data-act="f" data-v="all">All <b>${DATA.counts.total}</b></button>
+    <button class="segbtn ${ACTIVE_FILTER==="known"?"on":""}" data-act="f" data-v="known"><span class="dot" style="background:var(--amber)"></span>Local <b>${DATA.counts.known}</b></button>
+    <button class="segbtn ${ACTIVE_FILTER==="tiktok"?"on":""}" data-act="f" data-v="tiktok"><span class="dot" style="background:var(--tiktok)"></span>TikTok <b>${DATA.counts.tiktok}</b></button>
+  </div>`;
+  // 1b — "your list" (been / want-to-try) — appears once you've marked anything
+  if(wantCount||beenCount){
+    chips+=`<div class="listrow" role="group" aria-label="Filter by your marks">
+      <div class="listpill want ${MARK_FILTER==="want"?"on":""}" data-act="mklist" data-v="want" role="button" tabindex="0" aria-pressed="${MARK_FILTER==="want"}">★ Want to try <span class="lpn">${wantCount}</span></div>
+      <div class="listpill been ${MARK_FILTER==="been"?"on":""}" data-act="mklist" data-v="been" role="button" tabindex="0" aria-pressed="${MARK_FILTER==="been"}">✓ Been <span class="lpn">${beenCount}</span></div>
+    </div>`;
+  }
+  // 2 — craving cuisine tiles (only if this country carries cuisine tags)
+  if(czList.length){
+    chips+=`<div class="deck-h"><span class="lbl"><span class="em">🍽️</span> What are you craving?${CUISINE.size?` <span class="pick">· ${CUISINE.size} picked</span>`:""}</span>${CUISINE.size?`<button class="deck-clear" data-act="clearcz">clear</button>`:""}</div>`;
+    chips+=`<div class="cravinggrid" role="group" aria-label="Filter by cuisine">`;
+    czList.forEach(([c,n])=>{
+      chips+=`<div class="ctile ${CUISINE.has(c)?"on":""}" data-act="cz" data-v="${esc(c)}" role="button" tabindex="0" aria-pressed="${CUISINE.has(c)}" title="${esc(c)} · ${n}">
+        <span class="ce">${CUISINE_EMOJI[c]||"🍽️"}</span><span class="cl">${esc(c.replace(/-/g," "))}</span><span class="cn">${n}</span></div>`;
+    });
+    chips+=`</div>`;
+  }
+  // 3 — budget pills (only if cost tiers are tagged)
+  const costList=Object.entries(costCounts).filter(([,n])=>n>0);
+  if(costList.length){
+    const plabel={"$":"cheap eats","$$":"mid-range","$$$":"splurge"};
+    chips+=`<div class="deck-h"><span class="lbl"><span class="em">💸</span> Budget</span>${COST.size?`<button class="deck-clear" data-act="clearpr">clear</button>`:""}</div><div class="pricerow" role="group" aria-label="Filter by price">`;
+    costList.forEach(([t,n])=>{
+      chips+=`<div class="pricepill ${COST.has(t)?"on":""}" data-act="pr" data-v="${t}" role="button" tabindex="0" aria-pressed="${COST.has(t)}" title="${n} spots">
+        <div class="pp">${t}</div><div class="pl">${plabel[t]} · ${n}</div></div>`;
+    });
+    chips+=`</div>`;
+  }
+  // 4 — kind-of-place type pills (only when there's real variety)
+  if(types.length>1){
+    chips+=`<div class="deck-h"><span class="lbl"><span class="em">📍</span> Kind of place</span></div><div class="typerow" role="group" aria-label="Filter by type">`;
+    types.forEach(t=>{chips+=`<div class="chip ${ACTIVE_FILTER===t?"on":""}" data-act="f" data-v="${esc(t)}" role="button" tabindex="0">${emoji(t)} ${esc(t)} <span class="czn">${typeCounts[t]}</span></div>`;});
+    chips+=`</div>`;
+  }
+  // 5 — avoid tourist traps toggle (only if there ARE flagged traps here)
+  if(trapCount){
+    chips+=`<div class="trapstoggle ${HIDE_TRAPS?"on":""}" data-act="traps" role="switch" tabindex="0" aria-checked="${HIDE_TRAPS}">
+      <span class="tt-lbl">🚫 Hide tourist traps <span class="czn">${trapCount}</span></span><span class="tt-sw"></span></div>`;
+  }
+  chips+=`</div>`;
+
+  /* --- body: chunk-rendered grouped list --- */
+  const shown=DATA.spots.filter(passFilter);
+  LIST_ITEMS=buildListItems(shown);
+  LIST_POS=0;
+  const filtered=(ACTIVE_FILTER!=="all"||CUISINE.size||COST.size||QUERY||AREA_FILTER);
+  const showing=`<div class="showing-bar">
+    <span class="showing2">${filtered?`Showing <b>${shown.length}</b> of ${DATA.counts.total}`:`<b>${DATA.counts.total}</b> spots`}</span>
+    ${shown.length?`<button class="surprise" data-act="surprise" title="Fly to a random pick"><span class="di">🎲</span> Surprise me</button>`:""}
+  </div>`;
+
+  sb.innerHTML=selbar+search+chips+showing+
+    `<div id="listBody"></div>`+
+    (shown.length?`<div class="sentinel" id="sentinel"></div>`:`<div class="empty">Nothing matches those filters.<br><br>Try removing a craving or widening the budget.</div>`);
+
+  appendChunk();               // first chunk
+  // restore scroll depth: grow the chunked list until the saved position is reachable
+  if(keepScroll){
+    while(LIST_POS<LIST_ITEMS.length && sb.scrollHeight < scrollY + sb.clientHeight + 200) appendChunk();
+  }
+  attachSentinel();
+  const q=document.getElementById("q");
+  q.addEventListener("input",e=>onSearch(e.target.value));
+  if(keepScroll) sb.scrollTop=scrollY;
+  if(hadFocus){ q.focus({preventScroll:true}); const p=Math.min(caret,q.value.length); q.setSelectionRange(p,p); }
+}
+function appendChunk(){
+  const body=document.getElementById("listBody");
+  if(!body) return;
+  let html="", added=0;
+  while(LIST_POS<LIST_ITEMS.length && added<CHUNK){
+    const it=LIST_ITEMS[LIST_POS++];
+    if(it.h!==undefined){
+      // esc() alone is attribute-safe in double quotes; the HTML parser hands the
+      // original string back via dataset — no manual entity round-trip needed
+      html+=`<div class="region-h">${esc(it.h)}<span class="rn">${it.n}</span><button class="plan-region" data-act="plan" data-v="${esc(it.h)}">Plan this region →</button></div>`;
+    }else{
+      html+=spotRowHTML(it); added++;
+    }
+  }
+  body.insertAdjacentHTML("beforeend",html);
+  if(LIST_POS>=LIST_ITEMS.length){
+    const sn=document.getElementById("sentinel");
+    if(sn) sn.remove();
+    if(IO){IO.disconnect(); IO=null;}
+  }
+}
+function attachSentinel(){
+  if(IO){IO.disconnect(); IO=null;}
+  const sn=document.getElementById("sentinel");
+  if(!sn) return;
+  IO=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) appendChunk(); },
+    {root:document.getElementById("sidebar"), rootMargin:"600px"});
+  IO.observe(sn);
+}
+
+/* one delegated listener replaces hundreds of inline onclick handlers */
+document.getElementById("sidebar").addEventListener("click",e=>{
+  const el=e.target.closest("[data-act]");
+  if(!el) return;
+  const act=el.dataset.act, v=el.dataset.v, id=el.dataset.id;
+  if(act==="dir"){ return; }   // let the <a> open Google Maps; don't fly
+  if(act==="mark"){ e.stopPropagation(); setMark(id,el.dataset.mark); return; }
+  if(act==="sel"){ e.stopPropagation(); toggleSelect(id); return; }
+  if(act==="fly"){ if(e.target.closest(".apv")) return; flyTo(id); return; }
+  if(act==="f"){ setFilter(v); return; }
+  if(act==="cz"){ setCuisine(v); return; }
+  if(act==="pr"){ setCost(v); return; }
+  if(act==="mklist"){ setMarkFilter(v); return; }
+  if(act==="traps"){ toggleTraps(); return; }
+  if(act==="clearcz"){ clearCuisine(); return; }
+  if(act==="clearpr"){ clearCost(); return; }
+  if(act==="surprise"){ surpriseMe(); return; }
+  if(act==="plan"){ e.stopPropagation(); planRegion(el.dataset.v); return; }
+  if(act==="clearq"){ clearSearch(); return; }
+});
+document.getElementById("sidebar").addEventListener("keydown",e=>{
+  if(e.key!=="Enter"&&e.key!==" ") return;
+  const el=e.target.closest("[data-act='f'],[data-act='cz'],[data-act='pr'],[data-act='mklist'],[data-act='traps'],[data-act='mark'],[data-act='plan'],[data-act='clearq'],[data-act='clearcz'],[data-act='clearpr'],[data-act='surprise']");
+  if(el){ e.preventDefault(); el.click(); }
+});
+/* row hover ⇄ pin emphasis (delegated) */
+(function(){
+  const sb=document.getElementById("sidebar");
+  sb.addEventListener("mouseover",e=>{ const r=e.target.closest(".spot[data-id]"); if(r) pulsePin(r.dataset.id,true); });
+  sb.addEventListener("mouseout",e=>{ const r=e.target.closest(".spot[data-id]"); if(r) pulsePin(r.dataset.id,false); });
+})();
+/* clear helpers + surprise-me (fun: fly to a random pick within the current filter) */
+function clearCuisine(){CUISINE.clear(); syncURL(); renderPins(); renderExploreSidebar();}
+function clearCost(){COST.clear(); syncURL(); renderPins(); renderExploreSidebar();}
+function surpriseMe(){
+  const pool=DATA.spots.filter(s=>passFilter(s) && !(s.source==="tiktok"&&s.map_status==="hidden") && s.lat!=null && s.lng!=null);
+  if(!pool.length){ toast("Nothing to pick from — loosen the filters"); return; }
+  const pick=pool[Math.floor(Math.random()*pool.length)];
+  toast("🎲 "+pick.name);
+  flyTo(pick.id);
+}
+
+/* ---------- selection ---------- */
+function toggleSelect(id){
+  // Surgical: flip this row + this marker in place — no layer/sidebar rebuild.
+  if(SELECTED.has(id)) SELECTED.delete(id); else SELECTED.add(id);
+  refreshMarkerIcon(id);
+  const isSel=SELECTED.has(id);
+  const row=document.getElementById("row-"+id);
+  if(row){
+    row.classList.toggle("selected",isSel);
+    const b=row.querySelector(".selbtn");
+    if(b){ b.classList.toggle("on",isSel); b.textContent=isSel?"✓ Added":"＋ Add"; }
+  }
+  refreshSelbar();
+}
+function refreshSelbar(){
+  let bar=document.getElementById("selbarBox");
+  if(!bar) return renderExploreSidebar(); // sidebar not built yet — fall back
+  bar.innerHTML=SELECTED.size?`<div class="selbar"><span class="lbl"><b>${SELECTED.size}</b> selected</span><button class="selbar-build" onclick="openBuild()">✦ Build itinerary</button><button class="selbar-clear" onclick="clearSelection()">Clear</button></div>`:"";
+}
+function clearSelection(){
+  const had=[...SELECTED];
+  SELECTED.clear();
+  had.forEach(refreshMarkerIcon);
+  renderExploreSidebar();
+}
+function planRegion(region){
+  const had=[...SELECTED];
+  SELECTED.clear();
+  DATA.spots.forEach(s=>{ if(groupOf(s)===region) SELECTED.add(s.id); });
+  new Set([...had,...SELECTED]).forEach(refreshMarkerIcon);
+  renderExploreSidebar();
+  openBuild();
+}
+
+/* ---------- navigate ---------- */
+function flyTo(id){
+  const s=DATA.spots.find(x=>x.id===id); if(!s)return;
+  highlightSpot(id);
+  sheetPeek();   // on phone, drop the sheet so the pin is visible
+  const m=MARKERS[id];
+  if(m && EXPLORE_LAYER && EXPLORE_LAYER.zoomToShowLayer && EXPLORE_LAYER.hasLayer(m)){
+    EXPLORE_LAYER.zoomToShowLayer(m, ()=>{ try{m.openPopup();}catch(e){} });
+  } else {
+    // marker isn't on the map (hidden / filtered out) — fly there and open a standalone
+    // popup so the info + Restore button stay reachable
+    MAP.flyTo([s.lat,s.lng],12,{duration:.7});
+    setTimeout(()=>{ try{L.popup({maxWidth:280}).setLatLng([s.lat,s.lng]).setContent(popupHTML(s)).openOn(MAP);}catch(e){} },400);
+  }
+}
+function highlightSpot(id){
+  document.querySelectorAll(".spot.active").forEach(e=>e.classList.remove("active"));
+  // the row may live in a chunk that hasn't rendered yet — grow the list until it exists
+  let row=document.getElementById("row-"+id);
+  while(!row && LIST_POS<LIST_ITEMS.length){
+    const before=LIST_POS;
+    appendChunk();
+    if(LIST_POS===before) break;   // listBody absent (itinerary view) — bail, no infinite loop
+    row=document.getElementById("row-"+id);
+  }
+  if(row){row.classList.add("active"); row.scrollIntoView({block:"nearest",behavior:"smooth"});}
+}
+
+/* approve/hide is owner-only and lives in the private local app — no-op in the public build */
+function setSpotStatus(){}
+
+/* ---------- view switching ---------- */
+function setView(v){
+  if(!MAP||!DATA) return;   // header buttons are live before boot / in the server-down state
+  VIEW=v;
+  const tE=document.getElementById("tbExplore"), tI=document.getElementById("tbItin");
+  tE.classList.toggle("on",v==="explore"); tE.setAttribute("aria-selected",v==="explore");
+  tI.classList.toggle("on",v==="itinerary"); tI.setAttribute("aria-selected",v==="itinerary");
+  const ab=document.getElementById("areasbar");
+  if(v==="explore"){
+    if(MAP.hasLayer(ROUTE_LAYER))MAP.removeLayer(ROUTE_LAYER);
+    if(!MAP.hasLayer(EXPLORE_LAYER))MAP.addLayer(EXPLORE_LAYER);
+    if(ab) ab.style.display="flex";
+    renderExploreSidebar(); fitView();
+  }else{
+    if(MAP.hasLayer(EXPLORE_LAYER))MAP.removeLayer(EXPLORE_LAYER);
+    if(!MAP.hasLayer(ROUTE_LAYER))MAP.addLayer(ROUTE_LAYER);
+    if(ab) ab.style.display="none";   // route view wants a clean map
+    renderItinerarySidebar();
+  }
+}
+
+/* ---------- itinerary ---------- */
+function renderItinerarySidebar(){
+  const sb=document.getElementById("sidebar");
+  const trips=DATA.trips||[];
+  if(!trips.length){
+    sb.innerHTML=`<div class="empty">No itinerary yet.<br><br>Hit <b style="color:var(--amber2)">✦ Build itinerary</b> up top, paste the prompt to Claude, and your route shows up here.</div>`;
+    return;
+  }
+  let opts=trips.map(t=>`<option value="${esc(t.file)}" ${CURRENT_TRIP&&CURRENT_TRIP.file===t.file?"selected":""}>${esc(t.title)} (${t.stops} stops)</option>`).join("");
+  sb.innerHTML=`<select class="trip-pick" id="tripPick" onchange="loadTrip(this.value)">${opts}</select><div id="tripBody"></div>`;
+  const file=(CURRENT_TRIP&&CURRENT_TRIP.file)||trips[0].file;
+  loadTrip(file);
+}
+async function loadTrip(file){
+  let t;
+  try{
+    const r=await fetch("data/trip/"+encodeURIComponent(file));
+    t=await r.json();
+  }catch(e){
+    document.getElementById("tripBody").innerHTML=`<div class="empty">Couldn't load this trip.</div>`; return;
+  }
+  if(t.error){document.getElementById("tripBody").innerHTML=`<div class="empty">Couldn't load: ${esc(t.error)}</div>`; return;}
+  t.file=file; CURRENT_TRIP=t;
+  drawRoute(t);
+  renderTripBody(t);
+}
+function drawRoute(t){
+  ROUTE_LAYER.clearLayers();
+  const pts=(t.stops||[]).filter(s=>s.lat&&s.lng).sort((a,b)=>a.seq-b.seq);
+  const latlngs=pts.map(s=>[s.lat,s.lng]);
+  if(latlngs.length>1){
+    L.polyline(latlngs,{color:"#c8651b",weight:4.5,opacity:.92,dashArray:"3,10",lineCap:"round"}).addTo(ROUTE_LAYER);
+  }
+  pts.forEach(s=>{
+    const icon=L.divIcon({className:"",html:`<div class="routenum">${s.seq}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
+    const mk=L.marker([s.lat,s.lng],{icon}).addTo(ROUTE_LAYER);
+    mk.bindPopup(`<div class="pop"><h3>${s.seq}. ${esc(s.name)}</h3><div class="pcity">${s.days?("Days "+esc(s.days)):""} ${s.nights?("· "+s.nights+" nights"):""} — tap for details</div></div>`,{maxWidth:240});
+    mk.on("click",()=>showStopDetail(s.seq));
+  });
+  if(latlngs.length){MAP.flyToBounds(latlngs,{padding:[60,60],duration:.8});}
+}
+function renderTripBody(t){
+  let h=`<div class="trip-summary">${esc(t.summary||"")}</div>`;
+  (t.stops||[]).sort((a,b)=>a.seq-b.seq).forEach(s=>{
+    h+=`<div class="stop" onclick="showStopDetail(${s.seq})">
+      <div class="num-wrap"><div class="num">${s.seq}</div><div class="stem"></div></div>
+      <div class="body"><div class="days">${s.days?("DAYS "+s.days):""}${s.nights?(" · "+s.nights+" nights"):""}</div>
+      <h4>${esc(s.name)} <span style="color:var(--dim);font-weight:400;font-size:12px">›</span></h4><p>${esc((s.notes||"").slice(0,90))}${(s.notes||"").length>90?"…":""}</p></div></div>`;
+  });
+  const cr=t.cost_ranges_cad;
+  if(cr){
+    h+=`<div class="costbox"><h4>Rough cost ranges (CAD)</h4>`;
+    Object.entries(cr).forEach(([k,v])=>{h+=`<div class="cr"><span>${esc(k.replace(/_/g,' '))}</span><span>${esc(v)}</span></div>`;});
+    h+=`</div>`;
+  }
+  if(t.flights){
+    const hasUrl=t.flights.indexOf("http")>-1;
+    const link=hasUrl?`<a href="http${esc(t.flights.split("http")[1]||"")}" target="_blank" rel="noopener" style="color:var(--amber2);display:block;margin-top:6px">Open Google Flights →</a>`:"";
+    h+=`<div class="costbox" style="margin-top:10px"><h4>${hasUrl?"Flights":"Getting there"}</h4><div style="color:var(--muted);line-height:1.5">${esc(hasUrl?t.flights.split("http")[0]:t.flights)}${link}</div></div>`;
+  }
+  document.getElementById("tripBody").innerHTML=h;
+}
+function showStopDetail(seq){
+  const t=CURRENT_TRIP; if(!t)return;
+  const stop=(t.stops||[]).find(s=>s.seq===seq); if(!stop)return;
+  const spotObjs=(stop.spots||[]).map(id=>DATA.spots.find(x=>x.id===id)).filter(Boolean);
+  const hero=spotObjs.find(s=>s.img);
+  const heroUrl=hero?hero.img:DATA.hero;
+  let h=`<div class="stopdetail">
+    <div class="back" onclick="renderTripBody(CURRENT_TRIP)">← All stops</div>
+    ${heroUrl?`<img class="stophero" src="${esc(heroUrl)}" alt="" onerror="this.style.display='none'">`:""}
+    <div class="stophead"><div class="num">${stop.seq}</div><h3>${esc(stop.name)}</h3></div>
+    <div class="stopdays">${stop.days?("DAYS "+esc(stop.days)):""}${stop.nights?(" · "+stop.nights+" nights"):""}</div>
+    <div class="stopnotes">${esc(stop.notes||"")}</div>`;
+  if(spotObjs.length){
+    h+=`<div class="stopspots-h">What you'll do here (${spotObjs.length})</div>`;
+    spotObjs.forEach(s=>{
+      const ph=s.img?`<img loading="lazy" src="${esc(s.img)}" alt="" onerror="this.outerHTML='<div class=ph>${glyph(s)}</div>'">`:`<div class="ph">${glyph(s)}</div>`;
+      const trap=s.trap?`<span class="trapbadge trap-${s.trap}">${s.trap}</span>`:"";
+      h+=`<div class="sdspot">${ph}<div class="sdbody"><p class="nm">${esc(s.name)} ${trap}</p><p class="why">${esc(s.why||"")}</p>${s.tip?`<div class="tip">${esc(s.tip)}</div>`:""}</div></div>`;
+    });
+  }
+  h+=`</div>`;
+  document.getElementById("tripBody").innerHTML=h;
+  document.querySelector('.sidebar').scrollTop=0;
+  if(spotObjs.length){
+    MAP.flyToBounds(spotObjs.map(s=>[s.lat,s.lng]),{padding:[90,90],maxZoom:13,duration:.8});
+  }else if(stop.lat&&stop.lng){
+    MAP.flyTo([stop.lat,stop.lng],12,{duration:.8});
+  }
+}
+
+/* ---------- build prompt (CONTRACT — text preserved verbatim from v2) ---------- */
+function openBuild(){
+  if(!DATA) return;   // live before boot resolves / after a failed boot
+  const sel=document.getElementById("qMonth");
+  if(!sel.children.length){MONTHS.forEach((m,i)=>{const o=document.createElement("option");o.textContent=m;if(i===new Date().getMonth())o.selected=true;sel.appendChild(o);});}
+  const bs=document.getElementById("buildScope");
+  if(SELECTED.size){ bs.className="buildscope"; bs.textContent=`Building from your ${SELECTED.size} selected spot${SELECTED.size>1?"s":""}.`; }
+  else { bs.className="buildscope all"; bs.textContent=`Building from all ${DATA.counts.total} spots. Tip: tap “＋ Add” on the ones you like first to focus the trip.`; }
+  document.getElementById("overlay").classList.add("show");
+}
+function closeBuild(){document.getElementById("overlay").classList.remove("show");}
+
+function buildPrompt(){
+  const days=document.getElementById("qDays").value;
+  const month=document.getElementById("qMonth").value;
+  const who=document.getElementById("qWho").value;
+  const pace=document.getElementById("qPace").value;
+  const style=document.getElementById("qStyle").value;
+  const notes=document.getElementById("qNotes").value.trim();
+  const name=DATA.display_name;
+  const fname=`${SLUG}_${month.toLowerCase()}_${new Date().getFullYear()}.json`;
+  const chosen=SELECTED.size?DATA.spots.filter(s=>SELECTED.has(s.id)):DATA.spots;
+  let spotList=chosen.map(s=>`- ${s.name} (${s.city||"?"}) [${s.type}${s.trap?", trap:"+s.trap:""}${s.source==="tiktok"?", from my TikTok":""}] @ ${s.lat},${s.lng}${s.why?" — "+s.why:""}`).join("\n");
+  const spotsHeader=SELECTED.size
+    ? `These are the ${chosen.length} spots I HAND-PICKED — build the route AROUND them (add only a couple of logical connecting stops if the geography needs it, each with coordinates; don't add big detours I didn't pick):`
+    : `Candidate spots pinned on my map (curated + my TikTok saves), with coordinates — pick the subset that fits:`;
+  return `Plan me a ${days}-day ${name} trip.
+
+WHEN: ${month}
+WHO: ${who}
+PACE: ${pace}
+STYLE: ${style}${notes?`\nMUST-DOS / NOTES: ${notes}`:""}
+
+${spotsHeader}
+${spotList}
+
+HOW TO PLAN IT:
+1. Cross-check the top picks (Google reviews / Reddit / Lonely Planet). Drop anything that's turned into a tourist trap or is seasonally closed, and be honest about what's actually worth it.
+2. Transit is the priority — base in 1-2 places and day-trip out, minimise long relocations, keep it relaxed not a race. If these spots span too much ground for ${days} days, say so and build ONE tighter region (or split into two trips) instead of cramming. A region done well beats the whole country done badly.
+3. Pick the subset that genuinely fits ${days} days at a ${pace.toLowerCase()} pace for ${who.toLowerCase()} in ${month}.
+4. Give me a zone-by-zone route ("3 days here, 2 there…"), rough daily costs (lodging / food / activities / transport), and a Google Flights link. Day-by-day breakdown only if I ask.`;
+}
+
+function copyPrompt(){
+  const txt=buildPrompt();
+  navigator.clipboard.writeText(txt).then(()=>{
+    closeBuild(); toast("Prompt copied — paste it into your Claude chat ✦");
+  }).catch(()=>{
+    // fallback: show in a prompt box
+    const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta); ta.select();
+    try{document.execCommand("copy"); toast("Prompt copied — paste it to Claude ✦");}catch(e){alert(txt);}
+    document.body.removeChild(ta); closeBuild();
+  });
+}
+function toast(msg){const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),3200);}
+
+/* ---------- suggest a spot (public) ---------- */
+function openSuggest(){
+  const c=document.getElementById("sgCountry");
+  if(c && !c.value) c.value=(DATA&&DATA.display_name)||"";
+  document.getElementById("suggestOverlay").classList.add("show");
+  setTimeout(()=>{const p=document.getElementById("sgPlace"); if(p) p.focus();},50);
+}
+function closeSuggest(){document.getElementById("suggestOverlay").classList.remove("show");}
+function submitSuggestion(){
+  const val=id=>{const el=document.getElementById(id); return el?el.value.trim():"";};
+  const place=val("sgPlace");
+  if(!place){ toast("Add a place name first"); return; }
+  const payload={
+    place, city:val("sgCity"), country:val("sgCountry")||((DATA&&DATA.display_name)||""),
+    type:val("sgType"), note:val("sgNote"), link:val("sgLink"), contact:val("sgContact"),
+    page:"country:"+SLUG
+  };
+  if(!SUGGEST_URL){
+    closeSuggest();
+    toast("Suggestions open very soon — thanks! ✦");
+    return;
+  }
+  // fire-and-forget: no-cors dodges the Apps Script CORS preflight and hides the
+  // response, so waiting on it adds only lag — send it and confirm optimistically.
+  fetch(SUGGEST_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}).catch(()=>{});
+  ["sgPlace","sgCity","sgNote","sgLink","sgContact"].forEach(i=>{const el=document.getElementById(i); if(el) el.value="";});
+  closeSuggest();
+  toast("Thanks! We'll take a look ✦");
+}
+
+/* ---------- mobile bottom sheet (drag the handle: down = see map, up = browse) ---------- */
+(function bottomSheet(){
+  const sb=document.getElementById("sidebar"); if(!sb) return;
+  const mq=window.matchMedia("(max-width:760px)");
+  let y=null, dragging=false, startTouchY=0, startY=0;
+  function snaps(){ const H=sb.offsetHeight, half=Math.round(window.innerHeight*0.44);
+    return {full:0, half, collapsed:Math.max(H-132, half+60)}; }
+  // set the transform directly (changing a var() inside transform doesn't reliably recompute)
+  function setY(v){ y=v; sb.style.transform="translateY("+v+"px)"; }
+  function nearest(v){ const s=snaps(); return [s.full,s.half,s.collapsed].reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a); }
+  window.__sheetSnap=function(w){ if(!mq.matches) return; const s=snaps(); setY(s[w]!=null?s[w]:s.half); };
+  function reset(){ if(mq.matches){ if(y==null) setY(snaps().collapsed); } else { sb.style.transform=""; y=null; } }
+  // one-time nudge so first-timers know the panel drags up
+  function maybeHint(){
+    if(!mq.matches) return;
+    try{ if(localStorage.getItem("vf_map_hinted")) return; }catch(_){}
+    const h=document.createElement("div"); h.id="sheetHint"; h.textContent="↑ Drag up to search & filter";
+    document.body.appendChild(h);
+    const kill=()=>{ if(h.parentNode)h.remove(); try{localStorage.setItem("vf_map_hinted","1");}catch(_){} };
+    sb.addEventListener("touchstart",kill,{once:true});
+    setTimeout(kill,7000);
+  }
+  sb.addEventListener("touchstart",e=>{
+    if(!mq.matches) return;
+    const t=e.touches[0], top=sb.getBoundingClientRect().top;
+    if((t.clientY-top)>30) return;        // only the top handle strip drags; the rest scrolls/taps
+    dragging=true; startTouchY=t.clientY; startY=(y!=null?y:snaps().half); sb.classList.add("dragging");
+  },{passive:true});
+  sb.addEventListener("touchmove",e=>{
+    if(!dragging||!mq.matches) return;
+    const s=snaps(); let ny=startY+(e.touches[0].clientY-startTouchY);
+    setY(Math.max(0,Math.min(ny,s.collapsed+30)));
+  },{passive:true});
+  sb.addEventListener("touchend",()=>{ if(!dragging) return; dragging=false; sb.classList.remove("dragging"); setY(nearest(y)); });
+  if(mq.addEventListener) mq.addEventListener("change",reset);
+  window.addEventListener("resize",reset);
+  reset();
+  setTimeout(maybeHint,900);   // after boot paints
+})();
+
+/* ---------- boot ---------- */
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeBuild();closeSuggest();}});
+
+async function boot(){
+  try{
+    const r=await fetch("data/spots/"+encodeURIComponent(SLUG)+".json");
+    if(!r.ok) throw new Error("no data");
+    DATA=await r.json();
+  }catch(e){
+    document.getElementById("cname").textContent="Map not available";
+    document.getElementById("csub").innerHTML='We don’t have this one yet — <a href="destination_picker.html" style="color:var(--amber2)">back to all countries</a>';
+    return;
+  }
+  document.getElementById("cname").textContent=DATA.display_name;
+  document.getElementById("csub").textContent=`${DATA.counts.total} spots · ${DATA.counts.known} known · ${DATA.counts.tiktok} from TikTok`;
+  document.title=DATA.display_name+" — Travel map";
+  // shareable filter state (?f=&cz=&q=) — read before first render
+  const f0=qs.get("f"), cz0=qs.get("cz"), pr0=qs.get("pr"), q0=qs.get("q");
+  if(f0) ACTIVE_FILTER=f0;
+  if(cz0) cz0.split(",").forEach(c=>{ if(c) CUISINE.add(c); });
+  if(pr0) pr0.split(",").forEach(t=>{ if(t) COST.add(t); });
+  if(qs.get("nt")==="1") HIDE_TRAPS=true;
+  if(qs.get("mk")==="want"||qs.get("mk")==="been") MARK_FILTER=qs.get("mk");
+  if(q0) QUERY=q0.toLowerCase();
+  initMap(DATA.center||{});
+  drawOutline();
+  buildAreas(); renderAreasBar();
+  const ar0=parseInt(qs.get("ar"),10);
+  if(!isNaN(ar0) && AREAS[ar0]){
+    AREA_IDX=ar0; AREA_FILTER=new Set(AREAS[ar0].spots.map(s=>s.id));
+    document.querySelectorAll(".areachip").forEach((el,k)=>el.classList.toggle("on",k===ar0+1));
+  }
+  renderPins(); renderExploreSidebar();
+  // arrived from a double-clicked city dot on the globe -> open focused on that city
+  const flat=parseFloat(qs.get("flat")), flng=parseFloat(qs.get("flng")), fcity=qs.get("fcity");
+  if(!isNaN(flat)&&!isNaN(flng)){
+    MAP.setView([flat,flng],11);
+    // honest empty-state: CITY_DOTS on the globe (orbit.html) is a fixed list that
+    // doesn't check for real pin coverage, so a deep-link can land somewhere with
+    // zero spots — say so instead of a bare marker that looks like it's hiding data
+    const nearby=(DATA.spots||[]).some(s=>Math.hypot(s.lat-flat,(s.lng-flng)*Math.cos(flat*Math.PI/180))<=0.3);
+    const fm=L.circleMarker([flat,flng],{radius:11,color:"#ffd66e",weight:2,fillColor:"#e0a458",fillOpacity:.35}).addTo(MAP);
+    const label=fcity?esc(fcity):"this area";
+    if(nearby){
+      if(fcity) fm.bindPopup(`<b>${label}</b>`).openPopup();
+    } else {
+      fm.bindPopup(`<b>${label}</b><br><span style="opacity:.75">No spots pinned here yet.</span>`).openPopup();
+    }
+  } else { fitView(); }
+}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,1505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vibe Finder — Editorial Atlas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="vendor/globe.gl.min.js" defer></script>
+<style>
+  /* smooth cross-document transition to/from the country map & orbit (Chrome
+     View Transitions API; instant navigation on other browsers) */
+  @view-transition{ navigation:auto }
+  ::view-transition-old(root){ animation:vtOut .28s ease both }
+  ::view-transition-new(root){ animation:vtIn .34s ease both }
+  @keyframes vtOut{ to{ opacity:0; transform:scale(.986) } }
+  @keyframes vtIn{ from{ opacity:0; transform:scale(1.012) } }
+  @media (prefers-reduced-motion: reduce){
+    ::view-transition-old(root),::view-transition-new(root){ animation:none }
+  }
+  :root {
+    --bg:#0d0c0a;
+    --bg-grad:
+      radial-gradient(1200px 600px at 18% -8%, #221a0f 0%, transparent 55%),
+      radial-gradient(900px 500px at 88% 4%, #1a160f 0%, transparent 50%),
+      linear-gradient(160deg, #0d0c0a 0%, #14110b 100%);
+    --surface:#16140e;
+    --surface-2:#1c1912;
+    --surface-3:#241f16;
+    --line:rgba(238,224,198,0.085);
+    --line-2:rgba(238,224,198,0.16);
+    --ink:#f3ece0;
+    --ink-2:#b5aa93;
+    --ink-3:#7d7259;
+    --gold:#e4b577;
+    --gold-2:#d09a51;
+    --gold-soft:rgba(228,181,119,0.12);
+    --gold-line:rgba(228,181,119,0.30);
+    --teal:#79b4a7;
+    --sage:#8fc99f;
+    --clay:#e08a6f;
+    --shadow:0 18px 48px -18px rgba(0,0,0,0.7);
+    --shadow-sm:0 6px 18px -8px rgba(0,0,0,0.6);
+    --r:16px; --r-sm:11px; --r-lg:22px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:var(--bg); color:var(--ink); }
+  body {
+    font-family:'Inter',-apple-system,system-ui,sans-serif;
+    font-size:13px; line-height:1.5;
+    min-height:100dvh; background:var(--bg-grad); background-attachment:fixed;
+    padding:16px 20px; overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .serif { font-family:'Fraunces','Georgia',serif; }
+  .tnum { font-variant-numeric:tabular-nums; }
+  a { color:inherit; text-decoration:none; }
+  .ic { display:inline-block; vertical-align:middle; flex:none; }
+  ::selection { background:rgba(228,181,119,0.25); }
+  :focus-visible { outline:2px solid var(--gold); outline-offset:2px; border-radius:8px; }
+  .search:focus-visible { outline:none; }
+
+  /* scrollbars */
+  .scroll { scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; }
+  .scroll::-webkit-scrollbar { width:7px; height:7px; }
+  .scroll::-webkit-scrollbar-thumb { background:var(--line-2); border-radius:4px; }
+  .scroll::-webkit-scrollbar-thumb:hover { background:var(--ink-3); }
+
+  /* ===== HEADER ===== */
+  header {
+    display:grid; grid-template-columns:auto 1fr auto; align-items:center;
+    gap:22px; padding:2px 2px 16px;
+  }
+  .brand { display:flex; align-items:baseline; gap:11px; }
+  .brand .mark {
+    width:30px; height:30px; border-radius:9px; flex:none;
+    background:linear-gradient(150deg,var(--gold),var(--gold-2));
+    display:flex; align-items:center; justify-content:center; color:#1a140c;
+    box-shadow:0 4px 14px -4px rgba(228,181,119,0.6); align-self:center;
+  }
+  .brand h1 { font-size:23px; font-weight:600; letter-spacing:-0.4px; line-height:1; }
+  .brand .tag {
+    font-size:10px; font-weight:600; letter-spacing:1.5px; text-transform:uppercase;
+    color:var(--ink-3); padding-bottom:2px;
+  }
+  .head-tools { display:flex; align-items:center; gap:12px; justify-self:end; }
+  .search-wrap { position:relative; width:100%; max-width:520px; justify-self:center; }
+  .search-wrap .ic { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--ink-3); pointer-events:none; }
+  .search {
+    width:100%; background:var(--surface); border:1px solid var(--line);
+    border-radius:12px; padding:11px 14px 11px 40px; color:var(--ink);
+    font-size:13px; font-family:inherit; outline:none; transition:border-color .15s, background .15s;
+  }
+  .search:focus { border-color:var(--gold-line); background:var(--surface-2); }
+  .search::placeholder { color:var(--ink-3); }
+
+  .month-rail {
+    display:flex; gap:1px; padding:3px; background:var(--surface);
+    border:1px solid var(--line); border-radius:12px;
+  }
+  .m-chip {
+    padding:7px 9px; border-radius:8px; background:transparent; color:var(--ink-2);
+    border:none; cursor:pointer; font:600 11px/1 'Inter',sans-serif; letter-spacing:0.2px;
+    transition:color .15s, background .15s;
+  }
+  .m-chip:hover { color:var(--ink); }
+  .m-chip.active { background:linear-gradient(150deg,var(--gold),var(--gold-2)); color:#1a140c; }
+
+  .btn {
+    display:inline-flex; align-items:center; gap:7px; cursor:pointer;
+    font:600 12.5px/1 'Inter',sans-serif; font-family:inherit;
+    border-radius:11px; padding:10px 14px; transition:transform .15s, background .15s, border-color .15s;
+    border:1px solid var(--line-2); background:var(--surface); color:var(--ink);
+  }
+  .btn:hover { border-color:var(--gold-line); transform:translateY(-1px); }
+  .btn:active { transform:translateY(0); }
+  .btn.gold { background:linear-gradient(150deg,var(--gold),var(--gold-2)); color:#1a140c; border-color:transparent; box-shadow:0 6px 18px -8px rgba(228,181,119,0.7); }
+  .btn .ic { color:currentColor; }
+
+  /* ===== LAYOUT ===== */
+  .layout {
+    display:grid; grid-template-columns:248px minmax(0,1fr) 348px; gap:16px;
+    height:calc(100dvh - 104px);
+  }
+  .col { min-height:0; display:flex; flex-direction:column; }
+
+  /* ===== LEFT — RANK INDEX ===== */
+  .filters { display:flex; flex-direction:column; gap:7px; margin-bottom:10px; }
+  .seg { display:flex; flex-wrap:wrap; gap:3px; }
+  .seg-btn {
+    padding:5px 9px; border-radius:8px; background:transparent; color:var(--ink-2);
+    border:1px solid transparent; cursor:pointer; font:600 11px/1 'Inter',sans-serif;
+    white-space:nowrap; transition:all .14s;
+  }
+  .seg-btn:hover { color:var(--ink); background:var(--surface-2); }
+  .seg-btn.active { color:#1a140c; background:linear-gradient(150deg,var(--gold),var(--gold-2)); }
+  .mood-row { display:flex; flex-wrap:wrap; gap:4px; }
+  .mood-btn {
+    display:inline-flex; align-items:center; gap:5px; padding:5px 9px 5px 7px;
+    border-radius:999px; background:var(--surface); border:1px solid var(--line);
+    color:var(--ink-2); cursor:pointer; font:600 11px/1 'Inter',sans-serif;
+    text-transform:capitalize; transition:all .14s;
+  }
+  .mood-btn .ic { color:var(--ink-3); transition:color .14s; }
+  .mood-btn:hover { color:var(--ink); border-color:var(--line-2); }
+  .mood-btn:hover .ic { color:var(--ink-2); }
+  .mood-btn.active { color:var(--gold); border-color:var(--gold-line); background:var(--gold-soft); }
+  .mood-btn.active .ic { color:var(--gold); }
+
+  .index-scroll { flex:1; overflow-y:auto; padding-right:6px; margin-right:-6px; }
+  .group-head {
+    display:flex; align-items:center; gap:10px; padding:14px 2px 7px;
+    font:600 10px/1 'Inter',sans-serif; letter-spacing:1.8px; text-transform:uppercase; color:var(--gold);
+  }
+  .group-head::after { content:''; flex:1; height:1px; background:linear-gradient(90deg,var(--gold-line),transparent); }
+  .group-head .n { color:var(--ink-3); letter-spacing:0.5px; }
+  .group-head:first-child { padding-top:2px; }
+
+  .rank-row {
+    display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    padding:8px 10px 8px 8px; border-radius:12px; cursor:pointer;
+    background:transparent; border:1px solid transparent; position:relative;
+    transition:background .14s, border-color .14s, transform .14s;
+  }
+  .rank-row:hover { background:var(--surface-2); border-color:var(--line); transform:translateX(2px); }
+  .rank-row.active { background:var(--surface-2); border-color:var(--gold-line); }
+  .rank-row.active::before {
+    content:''; position:absolute; left:-1px; top:14%; bottom:14%; width:3px; border-radius:3px;
+    background:linear-gradient(var(--gold),var(--gold-2));
+  }
+  .rank-n { font-family:'Fraunces',serif; font-weight:500; font-size:15px; color:var(--ink-3); width:24px; text-align:center; flex:none; font-variant-numeric:tabular-nums; }
+  .rank-row.active .rank-n, .rank-row:hover .rank-n { color:var(--gold); }
+  .rank-thumb {
+    width:46px; height:46px; border-radius:9px; flex:none; background-size:cover; background-position:center;
+    background-color:var(--surface-3); box-shadow:inset 0 0 0 1px var(--line);
+  }
+  .rank-meta { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:1px; }
+  .rank-name { font-family:'Fraunces',serif; font-weight:600; font-size:14.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:-0.1px; }
+  .rank-sub { font-size:10.5px; color:var(--ink-3); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rank-score { font-family:'Fraunces',serif; font-weight:600; font-size:16px; color:var(--ink-2); flex:none; font-variant-numeric:tabular-nums; }
+  .rank-row.active .rank-score { color:var(--gold); }
+
+  /* ===== CENTER — HERO ===== */
+  .hero {
+    position:relative; flex:1; min-height:340px; border-radius:var(--r-lg); overflow:hidden;
+    background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow);
+  }
+  .slides { position:absolute; inset:0; }
+  .slide {
+    position:absolute; inset:0; background-size:cover; background-position:center;
+    background-color:var(--surface-3);
+    opacity:0; transition:opacity 1s ease;
+  }
+  /* Ken Burns only on the VISIBLE slide (animating hidden layers wastes compositing),
+     and a slide only fades in once its image has actually loaded (.ready) — no pop-in. */
+  .slide.active.kb { animation:kb 22s ease-out alternate infinite; }
+  .slide.active.ready { opacity:1; }
+  @keyframes kb { from { transform:scale(1.005); } to { transform:scale(1.05); } }
+  .hero-scrim { position:absolute; inset:0; background:linear-gradient(to top, rgba(11,9,6,0.92) 2%, rgba(11,9,6,0.30) 42%, rgba(11,9,6,0) 70%); pointer-events:none; }
+
+  .hero-top { position:absolute; top:14px; left:16px; right:16px; display:flex; justify-content:space-between; align-items:flex-start; z-index:4; pointer-events:none; }
+  .attribution { font-size:10px; color:rgba(255,255,255,0.72); background:rgba(0,0,0,0.34); padding:5px 10px; border-radius:999px; pointer-events:auto; }
+  .attribution a { color:#fff; text-decoration:underline; text-underline-offset:2px; }
+  .cat-badge { font:700 9.5px/1 'Inter',sans-serif; letter-spacing:1.6px; text-transform:uppercase; color:rgba(255,255,255,0.82); background:rgba(0,0,0,0.34); padding:6px 11px; border-radius:999px; pointer-events:auto; }
+
+  /* 3D globe — self-hosted globe.gl + earth textures in vendor/ (auto-rotates, flies to country) */
+  #globe-container { position:absolute; right:14px; top:50px; width:188px; height:188px; z-index:5; cursor:grab; filter:drop-shadow(0 12px 30px rgba(0,0,0,0.55)) drop-shadow(0 0 34px rgba(228,181,119,0.20)); }
+  #globe-container:active { cursor:grabbing; }
+  #globe-container::before { content:''; position:absolute; inset:-6px; border-radius:50%; background:radial-gradient(circle, rgba(228,181,119,0.14) 42%, transparent 70%); pointer-events:none; z-index:-1; }
+  @media (max-height:820px){ #globe-container{ width:152px; height:152px; } }
+  @media (max-width:900px){ #globe-container{ width:116px; height:116px; right:8px; top:44px; } }
+
+  .hero-foot { position:absolute; left:24px; right:24px; bottom:20px; z-index:4; }
+  .hero-eyebrow { display:flex; align-items:center; gap:8px; font:600 10.5px/1 'Inter',sans-serif; letter-spacing:1.6px; text-transform:uppercase; color:var(--gold); margin-bottom:8px; }
+  .hero-eyebrow .dot { width:3px; height:3px; border-radius:50%; background:var(--ink-3); }
+  .hero-title { font-family:'Fraunces',serif; font-weight:600; font-size:60px; line-height:0.94; letter-spacing:-1.5px; color:#fff; text-shadow:0 4px 30px rgba(0,0,0,0.45); }
+  .region-chips { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+  .region-eyebrow { width:100%; font:700 9.5px/1 'Inter',sans-serif; letter-spacing:1.4px; text-transform:uppercase; color:rgba(255,255,255,0.6); margin-bottom:1px; }
+  .rchip {
+    display:inline-flex; align-items:center; gap:5px; padding:6px 11px; border-radius:999px;
+    background:rgba(20,16,11,0.5); border:1px solid rgba(255,255,255,0.16); color:rgba(255,255,255,0.86);
+    cursor:pointer; font:600 11.5px/1 'Inter',sans-serif; font-family:inherit; transition:all .14s;
+  }
+  .rchip:hover { background:rgba(228,181,119,0.22); border-color:var(--gold-line); transform:translateY(-1px); }
+  .rchip.best { background:linear-gradient(150deg,rgba(228,181,119,0.92),rgba(208,154,81,0.92)); color:#1a140c; border-color:transparent; font-weight:700; }
+  .rchip.best .ic { color:#1a140c; }
+  .explore-btn { margin-top:15px; }
+
+  .slide-dots { position:absolute; left:24px; bottom:96px; z-index:5; display:flex; gap:6px; }
+  .dot { width:22px; height:3px; border-radius:2px; background:rgba(255,255,255,0.28); border:none; padding:0; cursor:pointer; transition:background .2s, transform .2s; }
+  .dot:hover { background:rgba(255,255,255,0.5); }
+  .dot.active { background:var(--gold); transform:scaleY(1.6); }
+  .snav {
+    position:absolute; top:46%; z-index:5; width:38px; height:38px; border-radius:50%;
+    background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.16); color:#fff;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; opacity:0; transition:opacity .2s, background .2s, transform .2s;
+  }
+  .hero:hover .snav { opacity:1; }
+  .snav:hover { background:rgba(0,0,0,0.7); transform:scale(1.07); }
+  .snav.prev { left:14px; } .snav.next { right:14px; }
+  .snav.hide { display:none; }
+
+  /* stat rail */
+  .stat-rail { display:grid; grid-template-columns:1.35fr repeat(5,1fr); gap:10px; margin-top:14px; flex:none; }
+  .stat {
+    background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px 14px;
+    display:flex; flex-direction:column; gap:7px; transition:border-color .15s, transform .15s; position:relative;
+  }
+  .stat:hover { border-color:var(--line-2); transform:translateY(-1px); }
+  a.stat { cursor:pointer; } a.stat:hover { border-color:var(--gold-line); }
+  .stat.composite { background:linear-gradient(155deg, var(--gold-soft), rgba(208,154,81,0.03)); border-color:var(--gold-line); }
+  .stat-top { display:flex; align-items:center; gap:6px; }
+  .stat-label { font:600 9.5px/1 'Inter',sans-serif; letter-spacing:1px; text-transform:uppercase; color:var(--ink-3); }
+  .stat .ic { color:var(--ink-3); }
+  .stat.composite .stat-label { color:var(--gold); }
+  .stat-val { font-family:'Fraunces',serif; font-weight:600; font-size:23px; line-height:1; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .stat.composite .stat-val { font-size:40px; color:var(--gold); }
+  .stat-bar { height:3px; border-radius:2px; background:var(--surface-3); overflow:hidden; }
+  .stat-bar > i { display:block; height:100%; border-radius:2px; background:linear-gradient(90deg,var(--gold-2),var(--gold)); }
+  .stat .ext { position:absolute; top:10px; right:11px; color:var(--ink-3); opacity:0; transition:opacity .15s; }
+  a.stat:hover .ext { opacity:1; color:var(--gold); }
+
+  /* year bars */
+  .ybars-wrap { margin-top:12px; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:13px 18px 11px; display:flex; align-items:center; gap:22px; flex:none; }
+  .ybars-label { min-width:160px; }
+  .ybars-label .t { font-family:'Fraunces',serif; font-size:14px; font-weight:600; color:var(--ink); line-height:1.2; }
+  .ybars-label .t .c { color:var(--gold); font-style:italic; }
+  .ybars-label .s { font-size:10px; color:var(--ink-3); margin-top:3px; }
+  .ybars { display:grid; grid-template-columns:repeat(12,1fr); gap:7px; height:64px; flex:1; align-items:end; }
+  .yb { display:flex; flex-direction:column; align-items:center; gap:5px; height:100%; cursor:pointer; position:relative; }
+  .yb-fill { width:100%; min-height:4px; border-radius:4px 4px 2px 2px; background:linear-gradient(to top, rgba(125,114,89,0.4), rgba(181,170,147,0.55)); transition:filter .15s, transform .15s; }
+  .yb.peak .yb-fill { background:linear-gradient(to top, var(--gold-2), var(--gold)); box-shadow:0 2px 12px -3px rgba(228,181,119,0.7); }
+  .yb:hover .yb-fill { filter:brightness(1.15); }
+  .yb.current .yb-fill { box-shadow:0 0 0 1.5px var(--ink); }
+  .yb-l { font:700 9px/1 'Inter',sans-serif; letter-spacing:0.3px; text-transform:uppercase; color:var(--ink-3); }
+  .yb.peak .yb-l { color:var(--gold); } .yb.current .yb-l { color:var(--ink); }
+  .yb-s { position:absolute; top:-13px; left:50%; transform:translateX(-50%); font:700 9.5px/1 'Inter',sans-serif; color:var(--ink-3); opacity:0; transition:opacity .15s; font-variant-numeric:tabular-nums; }
+  .yb.peak .yb-s, .yb.current .yb-s, .yb:hover .yb-s { opacity:1; }
+  .yb.peak .yb-s { color:var(--gold); }
+
+  /* ===== RIGHT PANEL ===== */
+  .right { gap:12px; overflow-y:auto; padding-right:4px; margin-right:-4px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:15px 17px; }
+  .card h3 { font-family:'Fraunces',serif; font-size:15px; font-weight:600; color:var(--ink); display:flex; align-items:center; gap:8px; margin-bottom:12px; letter-spacing:-0.1px; }
+  .card h3 .ic { color:var(--gold); }
+  .card h3 .badge { margin-left:auto; font:600 10.5px/1 'Inter',sans-serif; color:var(--ink-3); }
+
+  .why { background:linear-gradient(155deg, var(--gold-soft), rgba(208,154,81,0.02)); border-color:var(--gold-line); }
+  .why h3 { color:var(--gold); }
+  .why-list { display:flex; flex-direction:column; gap:7px; }
+  .why-item { display:flex; gap:9px; align-items:baseline; font-size:12.5px; color:var(--ink); }
+  .why-item .ic { color:var(--gold); flex:none; }
+
+  .row { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:none; }
+  .ev-idx { font:600 11px/1 'Inter',sans-serif; color:var(--ink-3); width:14px; flex:none; font-variant-numeric:tabular-nums; }
+  .ev-body { flex:1; min-width:0; }
+  .ev-name { font-weight:600; font-size:12.5px; color:var(--ink); }
+  .ev-when { font-size:10.5px; color:var(--ink-3); margin-top:1px; }
+  .pill { font:700 9.5px/1 'Inter',sans-serif; letter-spacing:0.4px; text-transform:uppercase; padding:4px 8px; border-radius:6px; flex:none; }
+  .pill.high { color:var(--gold); background:var(--gold-soft); }
+  .pill.medium { color:var(--ink); background:rgba(255,255,255,0.06); }
+  .pill.low { color:var(--ink-3); background:rgba(255,255,255,0.04); }
+
+  .fact { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:12.5px; }
+  .fact:last-child { border-bottom:none; }
+  .fact .k { color:var(--ink-2); }
+  .fact .v { color:var(--ink); font-weight:600; text-align:right; font-variant-numeric:tabular-nums; }
+  a.fact { border-radius:8px; padding:8px; margin:0 -8px; transition:background .14s; }
+  a.fact:hover { background:var(--gold-soft); }
+  a.fact .v { display:inline-flex; align-items:center; gap:5px; }
+  a.fact .v .ic { color:var(--gold); }
+  .adv { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:6px; font:700 9.5px/1 'Inter',sans-serif; letter-spacing:0.3px; margin-left:7px; }
+  .adv-1 { color:var(--sage); background:rgba(143,201,159,0.13); }
+  .adv-2 { color:var(--gold); background:var(--gold-soft); }
+  .adv-3, .adv-4 { color:var(--clay); background:rgba(224,138,111,0.14); }
+
+  .save { display:flex; gap:11px; align-items:center; padding:9px 10px; border-radius:11px; background:var(--surface-2); border:1px solid var(--line); transition:all .14s; color:inherit; cursor:pointer; }
+  .save:hover { border-color:var(--gold-line); background:var(--surface-3); transform:translateX(2px); }
+  .save:not([href]) { cursor:default; } .save:not([href]):hover { transform:none; border-color:var(--line); background:var(--surface-2); }
+  .save-ic { width:34px; height:34px; border-radius:9px; flex:none; display:flex; align-items:center; justify-content:center; background:var(--gold-soft); color:var(--gold); }
+  .save-body { flex:1; min-width:0; }
+  .save-spot { font-weight:600; font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .save-meta { font-size:10.5px; color:var(--ink-3); margin-top:2px; text-transform:capitalize; }
+  .saves-list { display:flex; flex-direction:column; gap:8px; }
+  .empty { color:var(--ink-3); font-size:12px; font-style:italic; padding:4px 0; }
+  .spin { padding:42px 0; text-align:center; color:var(--ink-3); font-size:12px; font-style:italic; }
+
+  /* loading states — dim instead of blank, shimmer instead of spinner text */
+  .index-scroll, .ybars { transition:opacity .2s ease; }
+  .index-scroll.dim { opacity:.45; pointer-events:none; }
+  .ybars.loading { opacity:.35; }
+  .yb-fill { transition:height .45s cubic-bezier(.22,.8,.36,1); }
+  .sk-row { display:flex; align-items:center; gap:12px; padding:8px 10px 8px 8px; }
+  .sk {
+    background:linear-gradient(100deg, var(--surface-2) 40%, var(--surface-3) 50%, var(--surface-2) 60%);
+    background-size:200% 100%; animation:shimmer 1.3s linear infinite; border-radius:8px; flex:none;
+  }
+  @keyframes shimmer { to { background-position:-200% 0; } }
+  @media (prefers-reduced-motion:reduce){ .sk{ animation:none; } }
+
+  /* ===== MODALS ===== */
+  .backdrop { display:none; position:fixed; inset:0; background:rgba(8,6,4,0.74); z-index:100; align-items:center; justify-content:center; padding:22px; animation:fade .18s ease; }
+  @keyframes fade { from{opacity:0;} to{opacity:1;} }
+  .backdrop.show { display:flex; }
+  .modal { position:relative; background:var(--surface); border:1px solid var(--line-2); border-radius:var(--r-lg); width:100%; max-width:540px; overflow:hidden; box-shadow:0 40px 90px -30px rgba(0,0,0,0.8); animation:rise .22s ease; }
+  @keyframes rise { from{transform:translateY(10px) scale(.98); opacity:0;} to{transform:none; opacity:1;} }
+  .modal.forecast { max-width:900px; }
+  .x { position:absolute; top:13px; right:13px; z-index:6; width:32px; height:32px; border-radius:50%; background:rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.18); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all .2s; }
+  .x:hover { background:rgba(224,138,111,0.55); transform:rotate(90deg); }
+  .m-hero { position:relative; height:228px; background-size:cover; background-position:center; }
+  .m-hero .scrim { position:absolute; inset:0; background:linear-gradient(to top, rgba(22,20,14,0.96), rgba(22,20,14,0.15)); }
+  .m-title-wrap { position:absolute; left:22px; right:22px; bottom:18px; }
+  .m-eyebrow { display:flex; align-items:center; gap:7px; font:700 10px/1 'Inter',sans-serif; letter-spacing:1.8px; text-transform:uppercase; color:var(--gold); margin-bottom:7px; }
+  .m-title { font-family:'Fraunces',serif; font-weight:600; font-size:36px; line-height:1; letter-spacing:-0.8px; color:#fff; }
+  .m-body { padding:20px; }
+  .m-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin-bottom:17px; }
+  .m-stat { background:var(--surface-2); border:1px solid var(--line); border-radius:11px; padding:12px; text-align:center; }
+  .m-stat .v { font-family:'Fraunces',serif; font-size:22px; font-weight:600; color:var(--gold); font-variant-numeric:tabular-nums; }
+  .m-stat .l { font:600 9px/1 'Inter',sans-serif; letter-spacing:0.6px; text-transform:uppercase; color:var(--ink-3); margin-top:5px; }
+  .m-actions { display:flex; gap:9px; justify-content:flex-end; }
+
+  .fc-head { padding:22px 24px 15px; border-bottom:1px solid var(--line); }
+  .fc-eyebrow { font:700 10px/1 'Inter',sans-serif; letter-spacing:1.8px; text-transform:uppercase; color:var(--gold); margin-bottom:6px; }
+  .fc-title { font-family:'Fraunces',serif; font-weight:600; font-size:25px; letter-spacing:-0.4px; display:flex; align-items:center; gap:10px; }
+  .fc-title .flag { width:28px; height:20px; object-fit:cover; border-radius:3px; }
+  .fc-sub { font-size:11.5px; color:var(--ink-3); margin-top:4px; }
+  .fc-body { padding:18px 24px 24px; }
+  .fc-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; }
+  @media (max-width:720px){ .fc-grid{ grid-template-columns:repeat(4,1fr); } }
+  .day { background:var(--surface-2); border:1px solid var(--line); border-radius:12px; padding:11px 8px; display:flex; flex-direction:column; align-items:center; gap:4px; transition:border-color .15s, transform .15s; }
+  .day:hover { border-color:var(--gold-line); transform:translateY(-2px); }
+  .day.today { border-color:var(--gold-line); background:var(--gold-soft); }
+  .day-n { font:700 10px/1 'Inter',sans-serif; letter-spacing:0.6px; text-transform:uppercase; color:var(--ink-2); }
+  .day.today .day-n { color:var(--gold); }
+  .day-d { font-size:10.5px; color:var(--ink-3); }
+  .day-ic { margin:3px 0; color:var(--gold); }
+  .day-t { display:flex; gap:5px; align-items:baseline; }
+  .day-hi { font-family:'Fraunces',serif; font-size:18px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .day-lo { font-size:11px; color:var(--ink-3); font-weight:600; font-variant-numeric:tabular-nums; }
+  .day-p { font-size:10px; color:var(--ink-3); margin-top:2px; } .day-p.wet { color:#76b5d9; font-weight:700; }
+  .day-c { font-size:9px; color:var(--ink-3); text-align:center; line-height:1.2; min-height:20px; margin-top:1px; }
+  .fc-foot { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); font-size:11px; color:var(--ink-3); display:flex; justify-content:space-between; gap:10px; }
+  .fc-foot a { color:var(--gold); }
+  .fc-load, .fc-err { padding:34px; text-align:center; color:var(--ink-3); font-style:italic; }
+
+  /* ===== STATUS / WEIGHTS / DAYS / COMPARE (2026-06-10 brain pass) ===== */
+  .hero-actions { display:flex; gap:7px; flex-wrap:wrap; align-items:center; margin-top:15px; }
+  .schip {
+    display:inline-flex; align-items:center; gap:6px; padding:8px 12px; border-radius:11px;
+    background:rgba(20,16,11,0.55); border:1px solid rgba(255,255,255,0.16); color:rgba(255,255,255,0.85);
+    cursor:pointer; font:600 11.5px/1 'Inter',sans-serif; font-family:inherit; transition:all .14s;
+  }
+  .schip:hover { border-color:var(--gold-line); transform:translateY(-1px); }
+  .schip.on.shortlist { background:linear-gradient(150deg,var(--gold),var(--gold-2)); color:#1a140c; border-color:transparent; }
+  .schip.on.been { background:rgba(143,201,159,0.25); border-color:var(--sage); color:var(--sage); }
+  .schip.on.skip { background:rgba(224,138,111,0.22); border-color:var(--clay); color:var(--clay); }
+  .schip.on.cmp { background:rgba(121,180,167,0.22); border-color:var(--teal); color:var(--teal); }
+  .row-st { margin-left:6px; font-size:11px; }
+  .row-st.star { color:var(--gold); } .row-st.been { color:var(--sage); }
+  .skip-toggle {
+    display:block; width:100%; margin-top:10px; padding:8px; border-radius:10px; cursor:pointer;
+    background:transparent; border:1px dashed var(--line-2); color:var(--ink-3);
+    font:600 11px/1 'Inter',sans-serif; transition:all .14s;
+  }
+  .skip-toggle:hover { color:var(--ink); border-color:var(--ink-3); }
+  .days-sel {
+    width:100%; background:var(--surface); border:1px solid var(--line); border-radius:10px;
+    color:var(--ink-2); font:600 11px/1.2 'Inter',sans-serif; padding:7px 9px; cursor:pointer; outline:none;
+  }
+  .days-sel:focus { border-color:var(--gold-line); }
+  .data-age { margin-top:8px; padding:8px 2px 0; border-top:1px solid var(--line); font-size:10px; color:var(--ink-3); line-height:1.5; flex:none; }
+  .gear-wrap { position:relative; }
+  .w-pop {
+    display:none; position:absolute; right:0; top:calc(100% + 8px); z-index:60; width:280px;
+    background:var(--surface-2); border:1px solid var(--line-2); border-radius:16px; padding:15px 16px;
+    box-shadow:var(--shadow); animation:rise .18s ease;
+  }
+  .w-pop.show { display:block; }
+  .w-pop h4 { font-family:'Fraunces',serif; font-size:14px; font-weight:600; margin-bottom:3px; }
+  .w-pop .sub { font-size:10.5px; color:var(--ink-3); margin-bottom:12px; }
+  .w-row { display:grid; grid-template-columns:74px 1fr 26px; gap:9px; align-items:center; margin-bottom:8px; }
+  .w-row label { font:600 10.5px/1 'Inter',sans-serif; color:var(--ink-2); }
+  .w-row input[type=range] { width:100%; accent-color:var(--gold); height:3px; cursor:pointer; }
+  .w-row .wv { font:700 11px/1 'Inter',sans-serif; color:var(--gold); text-align:right; font-variant-numeric:tabular-nums; }
+  .w-presets { display:flex; gap:5px; margin:10px 0 12px; }
+  .w-actions { display:flex; gap:7px; justify-content:flex-end; }
+  .cmp-tray {
+    display:none; position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:90;
+    background:var(--surface-2); border:1px solid var(--gold-line); border-radius:999px;
+    padding:8px 10px 8px 16px; box-shadow:var(--shadow); align-items:center; gap:9px; animation:rise .2s ease;
+  }
+  .cmp-tray.show { display:flex; }
+  .cmp-chip { display:inline-flex; align-items:center; gap:5px; font:600 11.5px/1 'Inter',sans-serif; color:var(--ink); }
+  .cmp-chip button { background:none; border:none; color:var(--ink-3); cursor:pointer; font-size:13px; padding:0 2px; }
+  .cmp-chip button:hover { color:var(--clay); }
+  .cmp-grid { display:grid; gap:12px; }
+  .cmp-col { background:var(--surface-2); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .cmp-thumb { height:86px; background-size:cover; background-position:center; background-color:var(--surface-3); }
+  .cmp-col .inner { padding:12px 14px; }
+  .cmp-name { font-family:'Fraunces',serif; font-weight:600; font-size:17px; letter-spacing:-0.2px; margin-bottom:2px; }
+  .cmp-score { font-family:'Fraunces',serif; font-weight:600; font-size:30px; color:var(--gold); line-height:1.1; }
+  .cmp-sub { display:grid; grid-template-columns:64px 1fr 26px; gap:7px; align-items:center; margin-top:6px; }
+  .cmp-sub .l { font:600 9.5px/1 'Inter',sans-serif; letter-spacing:0.5px; text-transform:uppercase; color:var(--ink-3); }
+  .cmp-sub .v { font:700 10.5px/1 'Inter',sans-serif; color:var(--ink-2); text-align:right; font-variant-numeric:tabular-nums; }
+  .cmp-facts { margin-top:10px; padding-top:9px; border-top:1px solid var(--line); font-size:11px; color:var(--ink-2); line-height:1.75; }
+  .cmp-facts b { color:var(--ink); }
+  .plan-q { display:flex; flex-direction:column; gap:7px; font:700 10px/1 'Inter',sans-serif; letter-spacing:0.8px; text-transform:uppercase; color:var(--ink-3); }
+  .plan-q .days-sel { text-transform:none; letter-spacing:0; font-weight:600; font-size:12px; padding:9px 10px; }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width:1180px){ .layout{ grid-template-columns:210px minmax(0,1fr) 300px; } .hero-title{ font-size:48px; } }
+  @media (max-width:900px){
+    body{ padding:12px; overflow-x:hidden; }
+    header{ grid-template-columns:1fr; gap:11px; }
+    .head-tools{ justify-self:start; flex-wrap:wrap; }
+    .month-rail{ flex-wrap:wrap; }                              /* 12 months wrap instead of overflowing */
+    .search-wrap{ justify-self:stretch; max-width:none; }
+    /* minmax(0,1fr) lets the single column shrink below its children's min-content
+       (a fixed 1fr track was expanding to ~535px and forcing sideways scroll) */
+    .layout{ grid-template-columns:minmax(0,1fr); height:auto; }
+    .col{ min-width:0; }
+    .index-scroll{ max-height:280px; }
+    .stat-rail{ grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .ybars-wrap{ flex-direction:column; align-items:stretch; }   /* stack label over bars */
+    .ybars{ grid-template-columns:repeat(12,minmax(0,1fr)); }    /* let 12 bars shrink to fit */
+    .locator{ width:88px; height:88px; bottom:118px; }
+    .right{ overflow:visible; }
+  }
+  /* phone: drop the floating corner globe (overlaps stacked content, heavy on mobile) */
+  @media (max-width:620px){ #globe-container{ display:none; } }
+  /* phone: make "Explore on map" the big, obvious primary action */
+  @media (max-width:640px){
+    .hero-actions{ flex-direction:column; align-items:stretch; gap:10px; }
+    #explore-btn{
+      width:100%; justify-content:center; gap:9px;
+      background:linear-gradient(150deg,var(--gold),var(--gold-2)); color:#1a140c; border-color:transparent;
+      box-shadow:0 8px 22px -8px rgba(228,181,119,.75);
+      font-size:16px; font-weight:700; padding:16px 18px; border-radius:14px;
+    }
+    #status-chips{ justify-content:center; }
+    .eb-extra{ display:none; }
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
+    .slide.kb{ animation:none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="mark serif" style="font-size:17px;font-weight:600;">V</span>
+    <h1 class="serif">Vibe Finder</h1>
+    <span class="tag">Where to go next</span>
+  </div>
+  <div class="search-wrap">
+    <span class="ic" data-ic="search" data-sz="16"></span>
+    <input class="search" id="search" placeholder="Search countries, cities, vibes…" aria-label="Search destinations" />
+  </div>
+  <div class="head-tools">
+    <div class="month-rail" id="month-rail" role="group" aria-label="Month"></div>
+    <button class="btn" id="plan-btn"><span class="ic" data-ic="map" data-sz="15"></span>Plan a trip</button>
+    <button class="btn gold" id="surprise-btn"><span class="ic" data-ic="shuffle" data-sz="15"></span>Surprise me</button>
+    <button class="btn" id="suggest-btn">＋ Suggest a spot</button>
+    <div class="gear-wrap">
+      <button class="btn" id="gear-btn" aria-label="Scoring weights" title="Scoring weights"><span class="ic" data-ic="sliders" data-sz="15"></span></button>
+      <div class="w-pop" id="w-pop">
+        <h4>What matters to you?</h4>
+        <div class="sub">Drag the weights — the ranking re-scores instantly. Saved on this browser.</div>
+        <div class="w-row"><label>Weather</label><input type="range" id="w-weather" min="0" max="50" value="30"><span class="wv" id="wv-weather">30</span></div>
+        <div class="w-row"><label>Safety</label><input type="range" id="w-safety" min="0" max="50" value="25"><span class="wv" id="wv-safety">25</span></div>
+        <div class="w-row"><label>Flights</label><input type="range" id="w-affordability" min="0" max="50" value="20"><span class="wv" id="wv-affordability">20</span></div>
+        <div class="w-row"><label>Events</label><input type="range" id="w-events" min="0" max="50" value="10"><span class="wv" id="wv-events">10</span></div>
+        <div class="w-row"><label>My saves</label><input type="range" id="w-personal" min="0" max="50" value="15"><span class="wv" id="wv-personal">15</span></div>
+        <div class="w-presets">
+          <button class="btn" style="padding:7px 10px;font-size:11px;" data-preset="30,25,20,10,15">Balanced</button>
+          <button class="btn" style="padding:7px 10px;font-size:11px;" data-preset="15,10,15,10,50">My vibes</button>
+          <button class="btn" style="padding:7px 10px;font-size:11px;" data-preset="35,30,25,5,5">Practical</button>
+        </div>
+        <div class="w-actions">
+          <button class="btn" id="w-reset" style="font-size:11px;">Reset</button>
+          <button class="btn gold" id="w-apply" style="font-size:11px;">Apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT: rank index -->
+  <div class="col">
+    <div class="filters">
+      <div class="seg" id="continent-seg"></div>
+      <div class="mood-row" id="mood-row"></div>
+      <select class="days-sel" id="days-sel" aria-label="How long do I have?">
+        <option value="0">Any trip length</option>
+        <option value="4">I have a long weekend (≤4 days)</option>
+        <option value="7">I have a week (≤7 days)</option>
+        <option value="10">I have ~10 days</option>
+        <option value="14">I have two weeks (≤14 days)</option>
+      </select>
+    </div>
+    <div class="index-scroll scroll" id="index">
+      <div class="sk-row"><span class="sk" style="width:90px;height:10px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:90px;height:10px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+      <div class="sk-row"><span class="sk" style="width:24px;height:14px;"></span><span class="sk" style="width:46px;height:46px;border-radius:9px;"></span><span class="sk" style="flex:1;height:14px;"></span><span class="sk" style="width:26px;height:16px;"></span></div>
+    </div>
+    <div class="data-age" id="data-age"></div>
+  </div>
+
+  <!-- CENTER: hero -->
+  <main class="col">
+    <div class="hero" id="hero">
+      <div class="slides" id="slides"></div>
+      <div class="hero-scrim"></div>
+      <div class="hero-top">
+        <div class="attribution" id="attribution"></div>
+        <div class="cat-badge" id="cat-badge" style="display:none;"></div>
+      </div>
+      <div id="globe-container" aria-hidden="true"></div>
+      <button class="snav prev hide" id="prev" aria-label="Previous photo"><span class="ic" data-ic="chevL" data-sz="20"></span></button>
+      <button class="snav next hide" id="next" aria-label="Next photo"><span class="ic" data-ic="chevR" data-sz="20"></span></button>
+      <div class="slide-dots" id="dots"></div>
+      <div class="hero-foot">
+        <div class="hero-eyebrow" id="hero-eyebrow"></div>
+        <div class="hero-title serif" id="hero-title">—</div>
+        <div class="region-chips" id="region-chips"></div>
+        <div class="hero-actions">
+          <a class="btn" id="explore-btn" href="#"><span class="ic" data-ic="map" data-sz="15"></span>Explore on map<span class="eb-extra"> &amp; build itinerary</span></a>
+          <span id="status-chips" style="display:inline-flex;gap:7px;flex-wrap:wrap;"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="stat-rail" id="stat-rail"></div>
+
+    <div class="ybars-wrap">
+      <div class="ybars-label">
+        <div class="t serif">Best months for <span class="c" id="yb-country">—</span></div>
+        <div class="s">Composite score · taller = better · gold = peak</div>
+      </div>
+      <div class="ybars" id="ybars"></div>
+    </div>
+  </main>
+
+  <!-- RIGHT -->
+  <aside class="col right scroll" id="right">
+    <div class="card why" id="why-wrap" style="display:none;">
+      <h3><span class="ic" data-ic="sparkle" data-sz="16"></span>Why it's #<span id="why-rank">1</span> this month</h3>
+      <div class="why-list" id="why-list"></div>
+    </div>
+    <div class="card">
+      <h3><span class="ic" data-ic="ticket" data-sz="16"></span>Events in <span id="ev-month">—</span></h3>
+      <div id="ev-content"><div class="empty">No events tracked.</div></div>
+    </div>
+    <div class="card">
+      <h3><span class="ic" data-ic="info" data-sz="16"></span>Country facts</h3>
+      <div id="facts"></div>
+    </div>
+    <div class="card">
+      <h3><span class="ic" data-ic="bookmark" data-sz="16"></span>Your saves <span class="badge" id="saves-badge"></span></h3>
+      <div id="saves-content"><div class="empty">No saved spots yet.</div></div>
+    </div>
+  </aside>
+
+</div>
+
+<!-- Surprise modal -->
+<div class="backdrop" id="surprise-modal">
+  <div class="modal">
+    <button class="x" id="sm-close" aria-label="Close"><span class="ic" data-ic="x" data-sz="16"></span></button>
+    <div class="m-hero" id="sm-hero"><div class="scrim"></div>
+      <div class="m-title-wrap">
+        <div class="m-eyebrow"><span class="ic" data-ic="shuffle" data-sz="13"></span>Surprise pick</div>
+        <div class="m-title serif" id="sm-name"></div>
+      </div>
+    </div>
+    <div class="m-body">
+      <div class="m-stats" id="sm-stats"></div>
+      <div class="m-actions">
+        <button class="btn" id="sm-again"><span class="ic" data-ic="shuffle" data-sz="14"></span>Spin again</button>
+        <button class="btn gold" id="sm-view">See details</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Plan-a-trip wizard -->
+<div class="backdrop" id="plan-modal">
+  <div class="modal forecast" style="max-width:860px;">
+    <button class="x" id="plan-close" aria-label="Close"><span class="ic" data-ic="x" data-sz="16"></span></button>
+    <div class="fc-head">
+      <div class="fc-eyebrow">Plan my next trip</div>
+      <div class="fc-title serif" id="plan-title">Three questions</div>
+      <div class="fc-sub" id="plan-sub">Best three picks from your 62 countries — your weights, your saves, your statuses.</div>
+    </div>
+    <div class="fc-body" id="plan-body"></div>
+  </div>
+</div>
+
+<!-- Compare tray + modal -->
+<div class="cmp-tray" id="cmp-tray">
+  <span style="font:700 9.5px/1 'Inter',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:var(--teal);">Compare</span>
+  <span id="cmp-names" style="display:inline-flex;gap:10px;align-items:center;"></span>
+  <button class="btn gold" id="cmp-open" style="padding:7px 13px;font-size:11.5px;">Open</button>
+  <button class="btn" id="cmp-clear" style="padding:7px 11px;font-size:11.5px;">Clear</button>
+</div>
+<div class="backdrop" id="cmp-modal">
+  <div class="modal forecast">
+    <button class="x" id="cmp-close" aria-label="Close"><span class="ic" data-ic="x" data-sz="16"></span></button>
+    <div class="fc-head">
+      <div class="fc-eyebrow">Side by side</div>
+      <div class="fc-title serif" id="cmp-title">Compare</div>
+      <div class="fc-sub" id="cmp-sub"></div>
+    </div>
+    <div class="fc-body" id="cmp-body"></div>
+  </div>
+</div>
+
+<!-- Forecast modal -->
+<div class="backdrop" id="fc-modal">
+  <div class="modal forecast">
+    <button class="x" id="fc-close" aria-label="Close"><span class="ic" data-ic="x" data-sz="16"></span></button>
+    <div class="fc-head">
+      <div class="fc-eyebrow" id="fc-eyebrow">14-day forecast</div>
+      <div class="fc-title serif" id="fc-title"></div>
+      <div class="fc-sub" id="fc-sub"></div>
+    </div>
+    <div class="fc-body" id="fc-body"><div class="fc-load">Loading forecast…</div></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const MS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+// ===== inline SVG icon set (Lucide-style, stroke=currentColor) =====
+const ICONS={
+  search:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  shuffle:'<path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  shield:'<path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
+  plane:'<path d="M17.8 19.2L16 11l3.5-3.5a2.1 2.1 0 0 0-3-3L13 8 4.8 6.2a1 1 0 0 0-.9 1.7L9 11l-2 3-3-.5a1 1 0 0 0-.8 1.6l3 2.5 2.5 3a1 1 0 0 0 1.6-.8L13 15l3.1 5.1a1 1 0 0 0 1.7-.9z"/>',
+  ticket:'<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2 2 2 0 0 0 0 4 2 2 0 0 1-2 2H5a2 2 0 0 1-2-2 2 2 0 0 0 0-4z"/><path d="M13 6v2M13 11v2M13 16v2"/>',
+  bookmark:'<path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z"/>',
+  pin:'<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+  map:'<path d="M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4z"/><path d="M9 4v13M15 6.5v13"/>',
+  sparkle:'<path d="M12 3l1.8 4.9L19 9.7l-4.2 2.3L13 17l-1-4.9L7 9.7l5-1.9z"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  chevL:'<path d="M15 5l-7 7 7 7"/>', chevR:'<path d="M9 5l7 7-7 7"/>',
+  ext:'<path d="M7 17L17 7M9 7h8v8"/>',
+  sliders:'<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h7M15 18h5"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="18" r="2"/>',
+  star:'<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6-5.4-2.9-5.4 2.9 1.1-6L3.2 9.4l6.1-.8z"/>',
+  check:'<path d="M4 12.5l5 5L20 6.5"/>',
+  swap:'<path d="M7 16V4M7 4L3 8M7 4l4 4"/><path d="M17 8v12M17 20l4-4M17 20l-4-4"/>',
+  beach:'<path d="M12 14v7"/><path d="M5 21h14"/><path d="M12 14a8 8 0 0 0-8-2 8 8 0 0 1 8-7 8 8 0 0 1 8 7 8 8 0 0 0-8 2z"/>',
+  city:'<path d="M4 21V8l5-3v16M9 21V11l6-3v13M15 21V9l5 2v10M3 21h18"/><path d="M12 11v0M12 14v0M18 14v0M18 17v0M6 12v0M6 15v0"/>',
+  hiking:'<path d="M4 21l6-9 4 4 6-11"/><path d="M14 16l2 5M10 12l-2 9"/>',
+  food:'<path d="M5 3v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M7 3v9M7 12v9"/><path d="M17 3c-1.5 0-3 1.8-3 5s1.5 4 3 4v9"/>',
+  culture:'<path d="M4 10l8-5 8 5"/><path d="M4 10h16M6 10v8M10 10v8M14 10v8M18 10v8M3 21h18"/>',
+  wildlife:'<path d="M3 7c2-2 4-2 5 0 1-3 4-3 5 0 2-2 4-1 4 1 0 4-4 7-7 9-3-2-7-5-7-9 0-1 0-1 0-2z"/>',
+  adventure:'<path d="M12 3l9 17H3z"/><path d="M12 3v17M7 14l5-3 5 3"/>',
+  romance:'<path d="M12 20S4 14.5 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 5.5-8 11-8 11z"/>',
+  nightlife:'<path d="M5 4h14l-7 8z"/><path d="M12 12v6M8 21h8"/>',
+  nature:'<path d="M12 3l5 7h-3l4 6H7l4-6H8z"/><path d="M12 16v5"/>',
+};
+function svg(name,sz){const p=ICONS[name]||'';return `<svg class="ic" viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;}
+function hydrateIcons(root){(root||document).querySelectorAll('.ic[data-ic]').forEach(el=>{el.outerHTML=svg(el.dataset.ic,el.dataset.sz||16);});}
+
+const MOODS=[
+  {key:'beach'},{key:'city'},{key:'hiking'},{key:'food'},{key:'culture'},
+  {key:'wildlife'},{key:'adventure'},{key:'romance'},{key:'nightlife'},{key:'nature'},
+];
+const SUBS=[
+  {key:'weather',label:'Weather',ic:'sun'},
+  {key:'safety',label:'Safety',ic:'shield'},
+  {key:'affordability',label:'Flights',ic:'plane'},
+  {key:'events',label:'Events',ic:'ticket'},
+  {key:'personal',label:'Saves',ic:'bookmark'},
+];
+const SAVE_IC={food:'food',view:'pin',activity:'adventure',hotel:'bookmark',neighborhood:'city',general:'pin'};
+const CONTINENTS=['All','Europe','Americas','Asia','Oceania','Africa'];
+
+// ===== state =====
+let currentMonth=new Date().getMonth()+1;
+let activeSlug=null, data=null;
+const monthCache={}, detailCache={};
+let activeMoods=new Set(), activeContinent='All', searchTerm='';
+let slides=[], slideIdx=0, slideTimer=null, loadSeq=0, selSeq=0, fcSeq=0;
+let globe=null, globeResume=null;
+// brain pass (2026-06-10): custom weights, days filter, country status, compare
+let vfWeights=null;   // PUBLIC build: balanced default weights only (custom weighting = "coming soon")
+let daysFilter=(()=>{try{return +localStorage.getItem('vf_days')||0;}catch{return 0;}})();
+let compareSet=[], showSkipped=false;
+function wParam(sep){ return vfWeights?`${sep}w=${vfWeights}`:''; }
+
+// ===== build header controls =====
+const rail=document.getElementById('month-rail');
+for(let m=1;m<=12;m++){const b=document.createElement('button');b.className='m-chip'+(m===currentMonth?' active':'');b.textContent=MS[m-1];b.dataset.m=m;b.onclick=()=>switchMonth(m);rail.appendChild(b);}
+
+const cseg=document.getElementById('continent-seg');
+CONTINENTS.forEach(c=>{const b=document.createElement('button');b.className='seg-btn'+(c===activeContinent?' active':'');b.textContent=c;b.dataset.c=c;b.onclick=()=>{activeContinent=c;document.querySelectorAll('#continent-seg .seg-btn').forEach(e=>e.classList.toggle('active',e.dataset.c===c));renderIndex();};cseg.appendChild(b);});
+
+const mrow=document.getElementById('mood-row');
+MOODS.forEach(m=>{const b=document.createElement('button');b.className='mood-btn';b.dataset.m=m.key;b.innerHTML=svg(m.key,13)+m.key;b.onclick=()=>{if(activeMoods.has(m.key))activeMoods.delete(m.key);else activeMoods.add(m.key);b.classList.toggle('active');renderIndex();};mrow.appendChild(b);});
+
+// Debounced — rebuilding the 62-row index on every keystroke caused typing jank.
+let searchT=null;
+document.getElementById('search').addEventListener('input',e=>{
+  clearTimeout(searchT);
+  searchT=setTimeout(()=>{searchTerm=e.target.value.trim().toLowerCase();renderIndex();},150);
+});
+
+// ===== 3D globe (self-hosted globe.gl; auto-rotates, flies to the selected country) =====
+function initGlobe(){
+  if(new URLSearchParams(location.search).has('noglobe'))return; // debug/low-power switch
+  if(typeof Globe==='undefined')return;            // lib missing → hero just shows photos
+  const el=document.getElementById('globe-container');
+  if(!el)return;
+  const sz=el.clientWidth||190;
+  globe=Globe()
+    .globeImageUrl('vendor/earth-blue-marble.jpg')
+    .bumpImageUrl('vendor/earth-topology.png')
+    .backgroundColor('rgba(0,0,0,0)')
+    .showAtmosphere(true).atmosphereColor('#e4b577').atmosphereAltitude(0.2)
+    .pointsData([]).pointAltitude(0.07).pointRadius(1.8).pointColor(()=>'#ffe1a8').pointResolution(24)
+    .ringsData([]).ringColor(()=>'rgba(228,181,119,1)').ringMaxRadius(4).ringPropagationSpeed(2.4).ringRepeatPeriod(1100)
+    .width(sz).height(sz)(el);
+  const ctr=globe.controls();
+  ctr.autoRotate=true; ctr.autoRotateSpeed=0.5; ctr.enableZoom=false; ctr.enablePan=false;
+  try{ globe.scene().rotation.z=-0.41; }catch(e){}   // ~23.5° axial tilt
+  try{ (globe.scene().children||[]).forEach(o=>{ if(o.isDirectionalLight){o.intensity=0.85;o.color.setHex(0xfff5d8);} if(o.isAmbientLight){o.intensity=0.5;o.color.setHex(0xffd8a8);} }); }catch(e){}
+  // pause the spin when the tab is hidden (don't burn cycles in the background)
+  document.addEventListener('visibilitychange',()=>{ if(globe&&globe.controls()) globe.controls().autoRotate=!document.hidden; });
+  // keep the canvas matched to its responsive container (it was fixed-size before — overflowed on resize)
+  let gRz=null;
+  window.addEventListener('resize',()=>{ clearTimeout(gRz); gRz=setTimeout(()=>{ const e2=document.getElementById('globe-container'); if(e2&&globe&&e2.clientWidth) globe.width(e2.clientWidth).height(e2.clientHeight||e2.clientWidth); },200); });
+}
+function flyGlobeTo(c){
+  if(!globe||c.lat==null||c.lng==null)return;
+  globe.controls().autoRotate=false;
+  globe.pointOfView({lat:c.lat,lng:c.lng,altitude:2.0},1200);   // spin to face the destination
+  globe.pointsData([{lat:c.lat,lng:c.lng}]);
+  globe.ringsData([{lat:c.lat,lng:c.lng}]);
+  if(globeResume)clearTimeout(globeResume);
+  globeResume=setTimeout(()=>{ if(globe&&!document.hidden) globe.controls().autoRotate=true; },1700); // resume gentle spin
+}
+
+// ===== helpers =====
+function clean(n){return (n||'').split('(')[0].split('/')[0].trim();}
+function passes(c){
+  if(activeContinent!=='All'&&c.continent!==activeContinent)return false;
+  if(daysFilter&&c.min_days&&c.min_days>daysFilter)return false; // "I have X days" — unknown min_days stays visible
+  if(searchTerm){const blob=(c.display_name+' '+(c.capital||'')+' '+(c.moods||[]).join(' ')).toLowerCase();if(!blob.includes(searchTerm))return false;}
+  if(activeMoods.size===0)return true;
+  const cm=new Set(c.moods||[]);for(const m of activeMoods)if(cm.has(m))return true;return false;
+}
+function ranking(){return data?data.countries.filter(passes):[];}
+function flightsUrl(c){const d=encodeURIComponent(clean(c.capital||c.display_name));const y=new Date().getFullYear();const mm=String(currentMonth).padStart(2,'0');return `https://www.google.com/travel/flights?q=Flights+from+YYZ+to+${d}+on+${y}-${mm}-01`;}
+function aeroplanUrl(){return 'https://www.aircanada.com/aeroplan/redeem';}
+
+// ===== LEFT index =====
+function rowHTML(c,idx){
+  const bg=c.hero&&(c.hero.url_small||c.hero.url_thumb)||'';
+  const sub=clean(c.capital)||c.continent||'';
+  const st=c.status==='shortlist'?`<span class="row-st star">${svg('star',10)}</span>`:c.status==='been'?`<span class="row-st been">${svg('check',10)}</span>`:'';
+  return `<button class="rank-row${c.slug===activeSlug?' active':''}" data-slug="${c.slug}">
+    <span class="rank-n tnum">${idx}</span>
+    <span class="rank-thumb" style="${bg?`background-image:url('${bg}')`:''}"></span>
+    <span class="rank-meta"><span class="rank-name">${clean(c.display_name)}${st}</span><span class="rank-sub">${sub}</span></span>
+    <span class="rank-score tnum">${c.score}</span>
+  </button>`;
+}
+function renderIndex(){
+  const el=document.getElementById('index');const items=ranking();
+  if(!items.length){el.innerHTML='<div class="spin">No destinations match your filters.</div>';return;}
+  // Status partition: shortlist pinned on top, "been" sinks, "skip" hides behind a toggle.
+  const rank=new Map(items.map((c,i)=>[c.slug,i+1]));
+  const rows=list=>list.map(c=>rowHTML(c,rank.get(c.slug))).join('');
+  const sl=items.filter(c=>c.status==='shortlist');
+  const been=items.filter(c=>c.status==='been');
+  const skip=items.filter(c=>c.status==='skip');
+  const main=items.filter(c=>!c.status);
+  let html='';
+  if(sl.length) html+=`<div class="group-head">Shortlist<span class="n">${sl.length}</span></div>`+rows(sl);
+  if(activeContinent==='All'){
+    const groups={};main.forEach(c=>{const k=c.continent||'Other';(groups[k]=groups[k]||[]).push(c);});
+    ['Europe','Americas','Asia','Oceania','Africa','Other'].forEach(k=>{const g=groups[k];if(!g||!g.length)return;html+=`<div class="group-head">${k}<span class="n">${g.length}</span></div>`+rows(g);});
+  } else { html+=rows(main); }
+  if(been.length) html+=`<div class="group-head">Been<span class="n">${been.length}</span></div>`+rows(been);
+  if(skip.length){
+    html+=`<button class="skip-toggle" id="skip-toggle">${showSkipped?'Hide':'Show'} ${skip.length} skipped countr${skip.length===1?'y':'ies'}</button>`;
+    if(showSkipped)html+=rows(skip);
+  }
+  el.innerHTML=html;
+  el.querySelectorAll('.rank-row').forEach(r=>r.onclick=()=>selectCountry(r.dataset.slug));
+  const sk=el.querySelector('#skip-toggle'); if(sk)sk.onclick=()=>{showSkipped=!showSkipped;renderIndex();};
+  const a=el.querySelector('.rank-row.active');
+  if(a){const r=a.getBoundingClientRect(),lr=el.getBoundingClientRect();if(r.top<lr.top||r.bottom>lr.bottom)a.scrollIntoView({block:'center'});}
+}
+
+// ===== CENTER hero + slideshow =====
+function buildSlides(c){
+  const out=[];
+  if(c.hero){const u=c.hero.url_regular||c.hero.url_small||c.hero.url_full;if(u)out.push({category:'featured',url:u,by:c.hero.photographer,byUrl:c.hero.photographer_url});}
+  (c.gallery||[]).forEach(g=>{const u=g.url_regular||g.url_small||g.url_full;if(u&&!out.some(s=>s.url===u))out.push({category:g.category,url:u,by:g.photographer,byUrl:g.photographer_url});});
+  return out;
+}
+function renderSlides(){
+  const wrap=document.getElementById('slides'),dots=document.getElementById('dots'),cat=document.getElementById('cat-badge'),pv=document.getElementById('prev'),nx=document.getElementById('next');
+  if(!slides.length){wrap.innerHTML='';dots.innerHTML='';cat.style.display='none';pv.classList.add('hide');nx.classList.add('hide');return;}
+  // Lazy: slides start as empty layers — only the visible one (+ the next) fetches
+  // its image. Selecting a country used to fire EVERY gallery photo at once.
+  wrap.innerHTML=slides.map((s,i)=>`<div class="slide${i===slideIdx?' active':''}" data-i="${i}"></div>`).join('');
+  ensureSlide(slideIdx); ensureSlide(slideIdx+1);
+  const multi=slides.length>1;
+  dots.innerHTML=multi?slides.map((_,i)=>`<button class="dot${i===slideIdx?' active':''}" data-i="${i}" aria-label="Photo ${i+1}"></button>`).join(''):'';
+  dots.querySelectorAll('.dot').forEach(d=>d.onclick=e=>{e.stopPropagation();showSlide(+d.dataset.i);resetTimer();});
+  pv.classList.toggle('hide',!multi);nx.classList.toggle('hide',!multi);
+  updateSlideMeta();
+}
+function ensureSlide(i){
+  if(!slides.length)return;
+  const n=((i%slides.length)+slides.length)%slides.length;
+  const el=document.querySelector(`#slides .slide[data-i="${n}"]`);
+  if(!el||el.dataset.loading)return;
+  el.dataset.loading='1';
+  const url=slides[n].url;
+  const img=new Image();
+  const done=()=>{ el.style.backgroundImage=`url('${url}')`; el.classList.add('kb','ready'); };
+  img.onload=done; img.onerror=()=>el.classList.add('ready'); // failed image → fade in the dark layer rather than hang invisible
+  img.src=url;
+  if(img.complete)done();
+}
+function updateSlideMeta(){
+  const s=slides[slideIdx],cat=document.getElementById('cat-badge');
+  if(s.category&&s.category!=='featured'){cat.textContent=s.category;cat.style.display='';}else cat.style.display='none';
+  document.getElementById('attribution').innerHTML=s.by?`Photo · <a href="${s.byUrl}?utm_source=vibe_finder&utm_medium=referral" target="_blank" rel="noopener">${s.by}</a> / Unsplash`:'';
+}
+function showSlide(i){
+  if(!slides.length)return;slideIdx=((i%slides.length)+slides.length)%slides.length;
+  ensureSlide(slideIdx); ensureSlide(slideIdx+1);   // pre-warm the one after, so auto-advance never shows a blank
+  document.querySelectorAll('#slides .slide').forEach((e,idx)=>e.classList.toggle('active',idx===slideIdx));
+  document.querySelectorAll('#dots .dot').forEach((e,idx)=>e.classList.toggle('active',idx===slideIdx));
+  updateSlideMeta();
+}
+function resetTimer(){if(slideTimer)clearInterval(slideTimer);if(slides.length>1)slideTimer=setInterval(()=>showSlide(slideIdx+1),6500);}
+// don't advance the slideshow while the tab is hidden
+document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(slideTimer)clearInterval(slideTimer); } else resetTimer(); });
+document.getElementById('prev').onclick=e=>{e.stopPropagation();showSlide(slideIdx-1);resetTimer();};
+document.getElementById('next').onclick=e=>{e.stopPropagation();showSlide(slideIdx+1);resetTimer();};
+document.getElementById('hero').addEventListener('mouseenter',()=>{if(slideTimer)clearInterval(slideTimer);});
+document.getElementById('hero').addEventListener('mouseleave',resetTimer);
+
+function renderHero(c,keepSlides){
+  // keepSlides = same country re-selected (month switch): scores/regions update,
+  // but the slideshow keeps playing instead of restarting + re-fading.
+  if(!keepSlides){ slides=buildSlides(c);slideIdx=0;renderSlides();resetTimer(); }
+  document.getElementById('hero-eyebrow').innerHTML=[clean(c.continent),clean(c.capital)].filter(Boolean).map((t,i)=>i?`<span class="dot"></span>${t}`:t).join('');
+  document.getElementById('hero-title').textContent=clean(c.display_name);
+  document.getElementById('explore-btn').href='country.html?c='+encodeURIComponent(c.slug);
+  renderStatusUI(c);
+  renderRegions(c);
+  if(!keepSlides)flyGlobeTo(c);
+}
+function renderRegions(c){
+  const wrap=document.getElementById('region-chips');const regions=c.regions||[];
+  if(!regions.length){wrap.innerHTML='';return;}
+  const anyBest=regions.some(r=>r.best_now);
+  const label=anyBest?`Best of ${clean(c.display_name)} in ${MONTHS[currentMonth-1]}`:`Regions in ${clean(c.display_name)}`;
+  wrap.innerHTML=`<span class="region-eyebrow">${label}</span>`+regions.slice(0,6).map((r,i)=>`<button class="rchip${r.best_now?' best':''}" data-i="${i}" title="${(r.cities||[]).join(' · ')}${r.note?' — '+r.note:''}">${r.best_now?svg('sparkle',12):''}${r.name}</button>`).join('');
+  wrap.querySelectorAll('.rchip').forEach(ch=>ch.onclick=e=>{e.stopPropagation();const r=regions[+ch.dataset.i];openForecast({lat:r.lat,lng:r.lng,display_name:r.name,capital:(r.cities||[]).join(' · '),flag_url:c.flag_url,eyebrow:`${r.best_now?'★ ':''}Region in ${clean(c.display_name)}`});});
+}
+
+// ===== stat rail =====
+function renderStats(c){
+  const subs=c.subs||{};
+  let html=`<div class="stat composite"><div class="stat-top"><span class="stat-label">Composite</span></div><div class="stat-val tnum">${c.score}</div></div>`;
+  for(const s of SUBS){
+    const v=subs[s.key]!=null?subs[s.key]:'—';
+    const pct=typeof v==='number'?v:0;
+    let tag='div',attrs='';
+    if(s.key==='affordability'){tag='a';attrs=` class="stat" href="${flightsUrl(c)}" target="_blank" rel="noopener" title="Google Flights YYZ → ${clean(c.capital)}"`;}
+    else if(s.key==='weather'){tag='a';attrs=` class="stat" href="#" data-fc="${c.slug}" title="14-day forecast"`;}
+    else attrs=' class="stat"';
+    html+=`<${tag}${attrs}><span class="ext">${svg('ext',12)}</span><div class="stat-top">${svg(s.ic,13)}<span class="stat-label">${s.label}</span></div><div class="stat-val tnum">${v}</div><div class="stat-bar"><i style="width:${pct}%"></i></div></${tag}>`;
+  }
+  const rail=document.getElementById('stat-rail');rail.innerHTML=html;
+  rail.querySelectorAll('a.stat[data-fc]').forEach(el=>el.onclick=e=>{e.preventDefault();const cc=data.countries.find(x=>x.slug===el.dataset.fc);if(cc)openForecast(cc);});
+}
+
+// ===== year bars =====
+function renderYearBars(months){
+  const wrap=document.getElementById('ybars');if(!months||!months.length){wrap.innerHTML='';return;}
+  const max=Math.max(...months.map(m=>m.score),100);
+  const peak=new Set(months.map((m,i)=>({i:i+1,s:m.score})).sort((a,b)=>b.s-a.s).slice(0,3).map(r=>r.i));
+  if(wrap.children.length===12){
+    // Update in place — the CSS height transition animates the bars between countries.
+    months.forEach((m,i)=>{
+      const yb=wrap.children[i],mn=i+1;
+      yb.className='yb'+(peak.has(mn)?' peak':'')+(mn===currentMonth?' current':'');
+      yb.title=`${MONTHS[i]}: ${m.score}/100`;
+      yb.querySelector('.yb-s').textContent=m.score;
+      yb.querySelector('.yb-fill').style.height=Math.max(9,(m.score/max)*100)+'%';
+    });
+    return;
+  }
+  wrap.innerHTML=months.map((m,i)=>{const h=Math.max(9,(m.score/max)*100);const mn=i+1;const cls=['yb'];if(peak.has(mn))cls.push('peak');if(mn===currentMonth)cls.push('current');return `<div class="${cls.join(' ')}" data-m="${mn}" title="${MONTHS[i]}: ${m.score}/100"><div class="yb-s tnum">${m.score}</div><div class="yb-fill" style="height:${h}%"></div><div class="yb-l">${MS[i]}</div></div>`;}).join('');
+  wrap.querySelectorAll('.yb').forEach(b=>b.onclick=()=>switchMonth(+b.dataset.m));
+}
+
+// ===== right panel =====
+function renderEvents(c){
+  document.getElementById('ev-month').textContent=MONTHS[currentMonth-1];
+  const ev=c.events||[],el=document.getElementById('ev-content');
+  if(!ev.length){el.innerHTML='<div class="empty">No notable events this month.</div>';return;}
+  el.innerHTML=ev.map((e,i)=>`<div class="row"><span class="ev-idx tnum">${i+1}</span><div class="ev-body"><div class="ev-name">${clean(e.name)}</div><div class="ev-when">${[e.when,e.location].filter(Boolean).join(' · ')}</div></div><span class="pill ${e.impact||'low'}">${(e.impact||'low')}</span></div>`).join('');
+}
+function renderFacts(c){
+  const a=c.advisory||{},f=c.flight||{},w=c.weather||{},rc=c.rest_countries||{};
+  const advTxt={1:'Safe',2:'Caution',3:'Avoid non-ess.',4:'Avoid all'};
+  const rows=[
+    rc.capital&&['Capital',rc.capital],
+    rc.population&&['Population',(rc.population/1e6).toFixed(1)+'M'],
+    rc.currency_code&&['Currency',`${rc.currency_code} ${rc.currency_symbol||''}`],
+    rc.languages&&rc.languages.length&&['Languages',rc.languages.slice(0,2).join(', ')],
+    w.temp_mean!=null&&['Temp · this month',`${Math.round(w.temp_mean)}°C avg`,'#','forecast'],
+    f.cash_low!=null&&['Flights · round-trip',`$${f.cash_low}–${f.cash_high}`,flightsUrl(c),'link'],
+    f.aeroplan_pts!=null&&['Aeroplan',`${Math.round(f.aeroplan_pts/1000)}k pts`,aeroplanUrl(),'link'],
+    a.level&&['Safety',`Level ${a.level}<span class="adv adv-${a.level}">${advTxt[a.level]||''}</span>`],
+  ].filter(Boolean);
+  document.getElementById('facts').innerHTML=rows.map(([k,v,href,kind])=>{
+    if(!href)return `<div class="fact"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+    if(kind==='forecast')return `<a class="fact" href="#" data-fc="${c.slug}"><span class="k">${k}</span><span class="v">${v} ${svg('ext',12)}</span></a>`;
+    return `<a class="fact" href="${href}" target="_blank" rel="noopener"><span class="k">${k}</span><span class="v">${v} ${svg('ext',12)}</span></a>`;
+  }).join('');
+  document.querySelectorAll('#facts a.fact[data-fc]').forEach(el=>el.onclick=e=>{e.preventDefault();const cc=data.countries.find(x=>x.slug===el.dataset.fc);if(cc)openForecast(cc);});
+}
+function renderSaves(c){
+  const prev=c.saves_preview||[];
+  document.getElementById('saves-badge').textContent=c.saves_count?`${c.saves_count} total`:'';
+  const el=document.getElementById('saves-content');
+  if(!prev.length){el.innerHTML=`<div class="empty">No saved spots in ${clean(c.display_name)} yet.</div>`;return;}
+  el.innerHTML=`<div class="saves-list">${prev.map(s=>{
+    const tag=s.first_source?'a':'div';const href=s.first_source?` href="${s.first_source}" target="_blank" rel="noopener"`:'';
+    return `<${tag} class="save"${href}><span class="save-ic">${svg(SAVE_IC[s.type]||'pin',16)}</span><div class="save-body"><div class="save-spot">${s.spot}</div><div class="save-meta">${[s.city,s.neighborhood,s.type].filter(Boolean).join(' · ')}${s.cost_tier?' · '+s.cost_tier:''}</div></div></${tag}>`;
+  }).join('')}</div>`;
+}
+function renderWhy(c,rank){
+  const r=[];
+  if(c.subs.weather>=80)r.push(`Excellent weather${c.weather&&c.weather.temp_mean!=null?` (${Math.round(c.weather.temp_mean)}°C)`:''}`);
+  if(c.subs.safety>=90)r.push('Low travel-risk rating');
+  if(c.subs.affordability>=75)r.push(`Affordable flights${(c.flight||{}).cash_low?` (~$${c.flight.cash_low})`:''}`);
+  if(c.subs.events>=50){const t=(c.events||[]).find(e=>e.impact==='high')||(c.events||[])[0];if(t)r.push(clean(t.name));}
+  if(c.saves_count>=3)r.push(`${c.saves_count} of your saved spots`);
+  const wrap=document.getElementById('why-wrap');
+  if(rank>5||!r.length){wrap.style.display='none';return;}
+  wrap.style.display='';document.getElementById('why-rank').textContent=rank;
+  document.getElementById('why-list').innerHTML=r.slice(0,4).map(x=>`<div class="why-item">${svg('sparkle',13)}<span>${x}</span></div>`).join('');
+}
+
+// ===== country status (shortlist / been / skip) =====
+function renderStatusUI(c){
+  if(!c)return;
+  const st=c.status||'';
+  const mk=(key,ic,label)=>`<button class="schip${st===key?' on '+key:''}" data-st="${key}">${svg(ic,12)}${label}</button>`;
+  const wrap=document.getElementById('status-chips');
+  wrap.innerHTML=mk('shortlist','star','Shortlist')+mk('been','check','Been')+mk('skip','x','Skip')+
+    `<button class="schip${compareSet.includes(c.slug)?' on cmp':''}" data-st="compare">${svg('swap',12)}Compare</button>`;
+  wrap.querySelectorAll('.schip').forEach(b=>b.onclick=()=>{
+    if(b.dataset.st==='compare')toggleCompare(c.slug);
+    else setCountryStatus(c.slug,b.dataset.st);
+  });
+}
+// PUBLIC build: shortlist/been/skip live in the visitor's own browser (localStorage),
+// not on a server — so each visitor gets their own list.
+function readStatuses(){try{return JSON.parse(localStorage.getItem('vf_country_status'))||{};}catch{return {};}}
+function applyLocalStatuses(list){const m=readStatuses();(list||[]).forEach(c=>{c.status=m[c.slug]||null;});}
+function setCountryStatus(slug,status){
+  const c=data.countries.find(x=>x.slug===slug);if(!c)return;
+  const next=c.status===status?'':status; // tapping the active one clears it
+  const m=readStatuses(); if(next)m[slug]=next; else delete m[slug];
+  try{localStorage.setItem('vf_country_status',JSON.stringify(m));}catch{}
+  // status is month-independent — patch every cached month list
+  Object.values(monthCache).forEach(list=>{const e=list.find(x=>x.slug===slug);if(e)e.status=next||null;});
+  c.status=next||null;
+  renderIndex();
+  if(slug===activeSlug)renderStatusUI(c);
+}
+
+// ===== compare =====
+function toggleCompare(slug){
+  const i=compareSet.indexOf(slug);
+  if(i>=0)compareSet.splice(i,1);
+  else{ if(compareSet.length>=3)compareSet.shift(); compareSet.push(slug); }
+  renderCompareTray();
+  const c=data.countries.find(x=>x.slug===activeSlug); if(c)renderStatusUI(c);
+}
+function renderCompareTray(){
+  const t=document.getElementById('cmp-tray');
+  if(!compareSet.length){t.classList.remove('show');return;}
+  t.classList.add('show');
+  document.getElementById('cmp-names').innerHTML=compareSet.map(s=>{
+    const c=data.countries.find(x=>x.slug===s);
+    return `<span class="cmp-chip">${clean(c?c.display_name:s)}<button data-s="${s}" aria-label="Remove">×</button></span>`;
+  }).join('');
+  document.querySelectorAll('#cmp-names button').forEach(b=>b.onclick=()=>toggleCompare(b.dataset.s));
+  document.getElementById('cmp-open').disabled=compareSet.length<2;
+}
+function cmpColHTML(c){
+  const subs=c.subs||{},f=c.flight||{},w=c.weather||{},a=c.advisory||{};
+  const bar=(l,v)=>`<div class="cmp-sub"><span class="l">${l}</span><div class="stat-bar"><i style="width:${v||0}%"></i></div><span class="v">${v!=null?v:'—'}</span></div>`;
+  const advTxt={1:'Safe',2:'Caution',3:'Avoid non-ess.',4:'Avoid all'};
+  const thumb=c.hero&&(c.hero.url_small||c.hero.url_thumb)||'';
+  return `<div class="cmp-col">
+    <div class="cmp-thumb" style="${thumb?`background-image:url('${thumb}')`:''}"></div>
+    <div class="inner">
+      <div class="cmp-name">${clean(c.display_name)}</div>
+      <div class="cmp-score tnum">${c.score}</div>
+      ${bar('Weather',subs.weather)}${bar('Safety',subs.safety)}${bar('Flights',subs.affordability)}${bar('Events',subs.events)}${bar('My saves',subs.personal)}
+      <div class="cmp-facts">
+        ${w.temp_mean!=null?`<b>${Math.round(w.temp_mean)}°C</b> avg this month<br>`:''}
+        ${f.cash_low!=null?`Flights <b>$${f.cash_low}–${f.cash_high}</b><br>`:''}
+        ${a.level?`Safety <b>L${a.level} ${advTxt[a.level]||''}</b><br>`:''}
+        <b>${c.saves_count||0}</b> saved spot${c.saves_count===1?'':'s'}${c.min_days?` · needs <b>~${c.min_days}d</b>`:''}
+        <span class="cmp-months" data-slug="${c.slug}"></span>
+      </div>
+    </div>
+  </div>`;
+}
+function openCompare(){
+  if(compareSet.length<2)return;
+  const cs=compareSet.map(s=>data.countries.find(x=>x.slug===s)).filter(Boolean);
+  document.getElementById('cmp-sub').textContent=`${MONTHS[currentMonth-1]} scores · your current weights`;
+  document.getElementById('cmp-body').innerHTML=`<div class="cmp-grid" style="grid-template-columns:repeat(${cs.length},1fr);">${cs.map(cmpColHTML).join('')}</div>`;
+  document.getElementById('cmp-modal').classList.add('show');
+  // best-3-months line per column, from the (cached) per-country detail
+  cs.forEach(async c=>{
+    if(!(c.slug in detailCache)){
+      try{const r=await fetch('data/country/'+c.slug+'.json');detailCache[c.slug]=await r.json();}catch{detailCache[c.slug]=null;}
+    }
+    const d=detailCache[c.slug];
+    if(!d||!d.months)return;
+    const best=d.months.map((m,i)=>({i:i+1,s:m.score})).sort((x,y)=>y.s-x.s).slice(0,3).map(x=>MS[x.i-1]).join(' · ');
+    const el=document.querySelector(`.cmp-months[data-slug="${c.slug}"]`);
+    if(el)el.innerHTML=`<br>Best months <b>${best}</b>`;
+  });
+}
+document.getElementById('cmp-open').onclick=openCompare;
+document.getElementById('cmp-clear').onclick=()=>{compareSet=[];renderCompareTray();const c=data&&data.countries.find(x=>x.slug===activeSlug);if(c)renderStatusUI(c);};
+document.getElementById('cmp-close').onclick=()=>document.getElementById('cmp-modal').classList.remove('show');
+document.getElementById('cmp-modal').onclick=e=>{if(e.target.id==='cmp-modal')e.currentTarget.classList.remove('show');};
+
+// ===== plan-a-trip wizard =====
+function planFormHTML(){
+  const monthOpts=MONTHS.map((m,i)=>`<option value="${i+1}"${i+1===currentMonth?' selected':''}>${m}</option>`).join('');
+  return `
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
+      <label class="plan-q"><span>When?</span><select id="plan-month" class="days-sel">${monthOpts}</select></label>
+      <label class="plan-q"><span>How long?</span><select id="plan-days" class="days-sel">
+        <option value="4">A long weekend (≤4d)</option>
+        <option value="7" selected>A week (≤7d)</option>
+        <option value="10">~10 days</option>
+        <option value="14">Two weeks (≤14d)</option>
+        <option value="0">As long as it takes</option>
+      </select></label>
+      <label class="plan-q"><span>Flight budget?</span><select id="plan-budget" class="days-sel">
+        <option value="0">Whatever it costs</option>
+        <option value="600">Under ~$600 round-trip</option>
+        <option value="900">Under ~$900</option>
+        <option value="1300" selected>Under ~$1,300</option>
+      </select></label>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:16px;">
+      <button class="btn gold" id="plan-go">Find my trip</button>
+    </div>`;
+}
+function openPlan(){
+  document.getElementById('plan-title').textContent='Three questions';
+  document.getElementById('plan-body').innerHTML=planFormHTML();
+  document.getElementById('plan-go').onclick=runPlan;
+  document.getElementById('plan-modal').classList.add('show');
+}
+async function planMonthData(m){
+  if(monthCache[m])return monthCache[m];
+  try{
+    const r=await fetch('data/countries/month_'+m+'.json');
+    const d=await r.json();
+    monthCache[m]=d.countries;   // reuse later — but don't touch the visible UI state
+    return d.countries;
+  }catch{return null;}
+}
+function planWhy(c){
+  const subs=c.subs||{},r=[];
+  if(subs.weather>=80)r.push(`great weather${c.weather&&c.weather.temp_mean!=null?` (${Math.round(c.weather.temp_mean)}°C)`:''}`);
+  if(subs.personal>=70)r.push(`${c.saves_count||0} save${c.saves_count===1?'':'s'} + your maps`);
+  if(subs.affordability>=70)r.push('cheap flights');
+  if(subs.safety>=90)r.push('low risk');
+  if(subs.events>=50)r.push('events on');
+  return r.slice(0,3).join(' · ');
+}
+function planColHTML(c){
+  const f=c.flight||{},thumb=c.hero&&(c.hero.url_small||c.hero.url_thumb)||'';
+  const bestRegion=(c.regions||[]).find(r=>r.best_now);
+  return `<div class="cmp-col">
+    <div class="cmp-thumb" style="${thumb?`background-image:url('${thumb}')`:''}"></div>
+    <div class="inner">
+      <div class="cmp-name">${clean(c.display_name)}</div>
+      <div class="cmp-score tnum">${c.score}</div>
+      <div style="font-size:11px;color:var(--ink-2);margin-top:2px;">${planWhy(c)||'solid all-round'}</div>
+      <div class="cmp-facts">
+        ${f.cash_low!=null?`Flights <b>$${f.cash_low}–${f.cash_high}</b><br>`:''}
+        needs <b>~${c.min_days||'?'}d</b> · <b>${c.saves_count||0}</b> save${c.saves_count===1?'':'s'}
+        ${bestRegion?`<br>Go region-deep: <b>${bestRegion.name}</b>${bestRegion.cities&&bestRegion.cities.length?` (${bestRegion.cities.slice(0,3).join(', ')})`:''}`:''}
+        <span class="plan-trips" data-slug="${c.slug}" style="display:block;margin-top:2px;"></span>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+        <a class="btn" style="padding:7px 11px;font-size:11px;" href="country.html?c=${encodeURIComponent(c.slug)}">Map + itinerary</a>
+        <button class="btn" style="padding:7px 11px;font-size:11px;" data-plan-sl="${c.slug}">Shortlist</button>
+      </div>
+    </div>
+  </div>`;
+}
+async function runPlan(){
+  const m=+document.getElementById('plan-month').value;
+  const maxDays=+document.getElementById('plan-days').value;
+  const budget=+document.getElementById('plan-budget').value;
+  const body=document.getElementById('plan-body');
+  body.innerHTML=`<div class="fc-load">Scoring 62 countries for ${MONTHS[m-1]}…</div>`;
+  const list=await planMonthData(m);
+  if(!list){body.innerHTML='<div class="fc-err">Could not load scores — is the server up?</div>';return;}
+  const picks=list.filter(c=>
+    c.score>0
+    && c.status!=='been' && c.status!=='skip'
+    && (!maxDays || !c.min_days || c.min_days<=maxDays)
+    && (!budget || f_mid(c)==null || f_mid(c)<=budget)
+  ).slice(0,3);
+  function f_mid(c){const f=c.flight||{};return f.cash_low!=null?(f.cash_low+f.cash_high)/2:null;}
+  document.getElementById('plan-title').textContent=`${MONTHS[m-1]} · ${maxDays?'≤'+maxDays+' days':'any length'} · ${budget?'≤$'+budget+' flights':'any budget'}`;
+  if(!picks.length){
+    body.innerHTML='<div class="fc-err">Nothing fits those constraints — loosen the budget or the days.<br><br><button class="btn" id="plan-back">‹ Adjust</button></div>';
+    document.getElementById('plan-back').onclick=openPlan;
+    return;
+  }
+  body.innerHTML=`
+    <div class="cmp-grid" style="grid-template-columns:repeat(${picks.length},1fr);">${picks.map(planColHTML).join('')}</div>
+    <div style="display:flex;gap:8px;justify-content:space-between;margin-top:14px;">
+      <button class="btn" id="plan-back">‹ Adjust</button>
+      ${picks.length>1?`<button class="btn gold" id="plan-cmp">Compare these ${picks.length}</button>`:''}
+    </div>`;
+  document.getElementById('plan-back').onclick=openPlan;
+  const pc=document.getElementById('plan-cmp');
+  if(pc)pc.onclick=()=>{compareSet=picks.map(c=>c.slug);renderCompareTray();document.getElementById('plan-modal').classList.remove('show');openCompare();};
+  body.querySelectorAll('[data-plan-sl]').forEach(b=>b.onclick=()=>{setCountryStatus(b.dataset.planSl,'shortlist');b.textContent='★ Shortlisted';b.disabled=true;});
+  picks.forEach(async c=>{
+    try{
+      const r=await fetch('data/trips/'+encodeURIComponent(c.slug)+'.json');
+      const j=await r.json();
+      const el=body.querySelector(`.plan-trips[data-slug="${c.slug}"]`);
+      if(el&&j.trips&&j.trips.length)el.innerHTML=`<b>${j.trips.length}</b> saved trip plan${j.trips.length>1?'s':''} ready on the map`;
+    }catch{}
+  });
+}
+document.getElementById('plan-btn').onclick=openPlan;
+document.getElementById('plan-close').onclick=()=>document.getElementById('plan-modal').classList.remove('show');
+document.getElementById('plan-modal').onclick=e=>{if(e.target.id==='plan-modal')e.currentTarget.classList.remove('show');};
+
+// ===== data freshness (hand-entered estimates: advisories / flights / events) =====
+function renderDataAge(){
+  const el=document.getElementById('data-age');
+  const da=(data&&data.data_age)||{};
+  const f=v=>v==null?'?':v+'d';
+  el.textContent=`Hand-entered estimates — safety ${f(da.advisories_days)} · flights ${f(da.flights_days)} · events ${f(da.events_days)} old. Ask Claude to refresh.`;
+}
+
+// ===== weights popover =====
+const W_KEYS=['weather','safety','affordability','events','personal'];
+function syncWeightInputs(){
+  const vals=vfWeights?vfWeights.split(',').map(Number):[30,25,20,10,15];
+  W_KEYS.forEach((k,i)=>{document.getElementById('w-'+k).value=vals[i];document.getElementById('wv-'+k).textContent=vals[i];});
+}
+function applyWeights(vals){
+  const def=vals.join(',')==='30,25,20,10,15';
+  vfWeights=def?null:vals.join(',');
+  try{def?localStorage.removeItem('vf_weights'):localStorage.setItem('vf_weights',vfWeights);}catch{}
+  Object.keys(monthCache).forEach(k=>delete monthCache[k]);
+  Object.keys(detailCache).forEach(k=>delete detailCache[k]);
+  document.getElementById('w-pop').classList.remove('show');
+  switchMonth(currentMonth);
+}
+document.getElementById('gear-btn').onclick=e=>{e.stopPropagation();pToast('Custom weighting is coming soon — rankings use our balanced default for now.');};
+document.getElementById('w-pop').onclick=e=>e.stopPropagation();
+document.addEventListener('click',()=>document.getElementById('w-pop').classList.remove('show'));
+W_KEYS.forEach(k=>{document.getElementById('w-'+k).oninput=e=>{document.getElementById('wv-'+k).textContent=e.target.value;};});
+document.getElementById('w-apply').onclick=()=>applyWeights(W_KEYS.map(k=>+document.getElementById('w-'+k).value));
+document.getElementById('w-reset').onclick=()=>applyWeights([30,25,20,10,15]);
+document.querySelectorAll('.w-presets .btn').forEach(b=>b.onclick=()=>applyWeights(b.dataset.preset.split(',').map(Number)));
+
+// ===== days filter =====
+const daysSel=document.getElementById('days-sel');
+daysSel.value=String(daysFilter||0);
+daysSel.onchange=()=>{daysFilter=+daysSel.value||0;try{localStorage.setItem('vf_days',String(daysFilter));}catch{}renderIndex();};
+
+// ===== select =====
+async function selectCountry(slug){
+  if(!data)return;const c=data.countries.find(x=>x.slug===slug);if(!c)return;
+  const sameCountry=activeSlug===slug;
+  activeSlug=slug;const rank=data.countries.indexOf(c)+1;
+  renderHero(c,sameCountry);renderStats(c);renderEvents(c);renderFacts(c);renderSaves(c);renderWhy(c,rank);
+  document.getElementById('yb-country').textContent=clean(c.display_name);
+  document.querySelectorAll('.rank-row').forEach(r=>r.classList.toggle('active',r.dataset.slug===slug));
+  const act=document.querySelector('.rank-row.active'),idxEl=document.getElementById('index');
+  if(act){const r=act.getBoundingClientRect(),lr=idxEl.getBoundingClientRect();if(r.top<lr.top||r.bottom>lr.bottom)act.scrollIntoView({block:'center',behavior:'smooth'});}
+  const bars=document.getElementById('ybars');
+  if(slug in detailCache){
+    bars.classList.remove('loading');
+    if(detailCache[slug]&&detailCache[slug].months)renderYearBars(detailCache[slug].months);
+    return;
+  }
+  // Not cached: dim the (previous country's) bars + guard against rapid-click races —
+  // before this, clicking fast could paint the WRONG country's bars over the right ones.
+  const mySeq=++selSeq;
+  bars.classList.add('loading');
+  let d=null;
+  try{const r=await fetch('data/country/'+slug+'.json');d=await r.json();}catch{d=null;}
+  detailCache[slug]=d;
+  if(mySeq!==selSeq)return; // a newer selection owns the bars now
+  bars.classList.remove('loading');
+  if(d&&d.months)renderYearBars(d.months);
+}
+
+// ===== month switching =====
+async function switchMonth(m){
+  currentMonth=m;document.querySelectorAll('.m-chip').forEach(e=>e.classList.toggle('active',+e.dataset.m===m));
+  const idxEl=document.getElementById('index');
+  if(!monthCache[m])idxEl.classList.add('dim'); // visible "working" state instead of a frozen stale list
+  await loadMonth(m);
+  idxEl.classList.remove('dim');
+  renderIndex();renderDataAge();renderCompareTray();
+  if(activeSlug)selectCountry(activeSlug);
+}
+async function loadMonth(m){
+  if(monthCache[m]){data={month:m,countries:monthCache[m]};return;}
+  const seq=++loadSeq;
+  try{const r=await fetch('data/countries/month_'+m+'.json');if(seq!==loadSeq)return;const d=await r.json();applyLocalStatuses(d.countries);monthCache[m]=d.countries;data=d;}
+  catch(e){document.getElementById('index').innerHTML=`<div class="spin">Failed to load: ${e.message}<br><br><button class="btn" onclick="switchMonth(${m})">Retry</button></div>`;}
+}
+
+// ===== forecast (Open-Meteo) =====
+const WMO={0:['sun','Clear'],1:['sun','Mainly clear'],2:['sun','Partly cloudy'],3:['nature','Overcast'],45:['info','Fog'],48:['info','Rime fog'],51:['nature','Drizzle'],53:['nature','Drizzle'],55:['nature','Drizzle'],61:['nature','Rain'],63:['nature','Rain'],65:['nature','Heavy rain'],71:['nature','Snow'],73:['nature','Snow'],75:['nature','Heavy snow'],80:['nature','Showers'],81:['nature','Showers'],82:['nature','Heavy showers'],95:['adventure','Thunderstorm'],96:['adventure','Storm'],99:['adventure','Storm']};
+async function openForecast(p){
+  if(p.lat==null||p.lng==null)return;
+  document.getElementById('fc-title').innerHTML=(p.flag_url?`<img class="flag" src="${p.flag_url}" alt=""/>`:'')+clean(p.display_name);
+  document.getElementById('fc-eyebrow').textContent=p.eyebrow||'14-day forecast';
+  document.getElementById('fc-sub').textContent=`${p.capital||''}${p.capital?' · ':''}${p.lat.toFixed(2)}°, ${p.lng.toFixed(2)}° · Open-Meteo`;
+  document.getElementById('fc-body').innerHTML='<div class="fc-load">Loading forecast…</div>';
+  document.getElementById('fc-modal').classList.add('show');
+  const my=++fcSeq; // open A then quickly B → A's slow response must not paint into B's modal
+  try{
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lng}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=auto&forecast_days=14`;
+    const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+    if(my!==fcSeq)return;
+    renderForecast(j);
+  }catch(e){if(my===fcSeq)document.getElementById('fc-body').innerHTML=`<div class="fc-err">Couldn't load forecast: ${e.message}</div>`;}
+}
+function renderForecast(d){
+  const dy=d.daily||{},t=dy.time||[];
+  if(!t.length){document.getElementById('fc-body').innerHTML='<div class="fc-err">No forecast data.</div>';return;}
+  const today=new Date();today.setHours(0,0,0,0);
+  const cards=t.map((ds,i)=>{const date=new Date(ds);const isT=date.getTime()===today.getTime();const[ic,cond]=WMO[dy.weathercode[i]]||['nature','—'];const hi=Math.round(dy.temperature_2m_max[i]),lo=Math.round(dy.temperature_2m_min[i]),pp=dy.precipitation_sum[i];const dn=isT?'Today':date.toLocaleDateString('en-US',{weekday:'short'});const dd=`${date.getDate()} ${date.toLocaleDateString('en-US',{month:'short'})}`;
+    return `<div class="day${isT?' today':''}"><div class="day-n">${dn}</div><div class="day-d">${dd}</div><div class="day-ic">${svg(ic,22)}</div><div class="day-t"><span class="day-hi tnum">${hi}°</span><span class="day-lo tnum">${lo}°</span></div><div class="day-p${pp>1?' wet':''}">${pp>0?Math.round(pp)+'mm':'—'}</div><div class="day-c">${cond}</div></div>`;}).join('');
+  document.getElementById('fc-body').innerHTML=`<div class="fc-grid">${cards}</div><div class="fc-foot"><span>Daily highs / lows · precipitation · WMO codes</span><a href="https://open-meteo.com/" target="_blank" rel="noopener">open-meteo.com</a></div>`;
+}
+document.getElementById('fc-close').onclick=()=>document.getElementById('fc-modal').classList.remove('show');
+document.getElementById('fc-modal').onclick=e=>{if(e.target.id==='fc-modal')e.currentTarget.classList.remove('show');};
+
+// ===== surprise =====
+function surprise(){
+  if(!data||!data.countries.length)return;
+  // no point surprising him with somewhere he's been or written off
+  const pool=data.countries.filter(c=>c.score>0&&c.status!=='been'&&c.status!=='skip');
+  if(!pool.length)return;
+  const total=pool.reduce((s,c)=>s+c.score*c.score,0);
+  let r=Math.random()*total,ch=pool[0];for(const c of pool){r-=c.score*c.score;if(r<=0){ch=c;break;}}
+  const u=(ch.hero&&(ch.hero.url_regular||ch.hero.url_small))||'';
+  document.getElementById('sm-hero').style.backgroundImage=u?`url("${u}")`:'';
+  document.getElementById('sm-name').textContent=clean(ch.display_name);
+  const f=ch.flight||{},w=ch.weather||{};
+  document.getElementById('sm-stats').innerHTML=`
+    <div class="m-stat"><div class="v tnum">${ch.score}</div><div class="l">Score</div></div>
+    <div class="m-stat"><div class="v tnum">${w.temp_mean!=null?Math.round(w.temp_mean)+'°':'—'}</div><div class="l">Temp</div></div>
+    <div class="m-stat"><div class="v tnum">${f.cash_low?'$'+f.cash_low:'—'}</div><div class="l">Flights from</div></div>`;
+  document.getElementById('sm-view').onclick=()=>{closeSurprise();selectCountry(ch.slug);};
+  document.getElementById('surprise-modal').classList.add('show');
+}
+function closeSurprise(){document.getElementById('surprise-modal').classList.remove('show');}
+document.getElementById('surprise-btn').onclick=surprise;
+document.getElementById('sm-again').onclick=surprise;
+document.getElementById('sm-close').onclick=closeSurprise;
+document.getElementById('surprise-modal').onclick=e=>{if(e.target.id==='surprise-modal')closeSurprise();};
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){closeSurprise();document.getElementById('fc-modal').classList.remove('show');document.getElementById('cmp-modal').classList.remove('show');document.getElementById('plan-modal').classList.remove('show');document.getElementById('w-pop').classList.remove('show');return;}
+  // ← → drive the slideshow (unless typing or a modal is open)
+  if(e.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+  if(document.querySelector('.backdrop.show'))return;
+  if(e.key==='ArrowLeft'){showSlide(slideIdx-1);resetTimer();}
+  else if(e.key==='ArrowRight'){showSlide(slideIdx+1);resetTimer();}
+});
+
+// ===== init =====
+async function init(){
+  hydrateIcons();
+  initGlobe();
+  await loadMonth(currentMonth);
+  if(!data)return;
+  renderIndex();
+  renderDataAge();
+  if(data.countries.length)selectCountry(data.countries[0].slug);
+  maybeWelcome();
+}
+/* ===== first-visit welcome (shows once) ===== */
+function maybeWelcome(){
+  let seen; try{ seen=localStorage.getItem("vf_welcomed"); }catch(_){}
+  if(!seen) document.getElementById("vf-welcome").classList.add("show");
+  // pulse the "Explore on map" button until the visitor has used it once
+  let explored; try{ explored=localStorage.getItem("vf_explored"); }catch(_){}
+  const eb=document.getElementById("explore-btn");
+  if(eb && !explored){
+    eb.classList.add("hint-pulse");
+    eb.addEventListener("click",()=>{ eb.classList.remove("hint-pulse"); try{localStorage.setItem("vf_explored","1");}catch(_){}} , {once:true});
+  }
+}
+function closeWelcome(go){
+  document.getElementById("vf-welcome").classList.remove("show");
+  try{ localStorage.setItem("vf_welcomed","1"); }catch(_){}
+  if(go) location.href="country.html?c=canada";
+}
+// DOMContentLoaded, NOT window.load — the old way waited for the globe's ~2.8 MB of
+// textures before fetching ANY data, so a cold open stared at a blank page.
+document.addEventListener('DOMContentLoaded',init);
+
+/* ===== toast ===== */
+function pToast(msg){
+  let t=document.getElementById('vf-toast');
+  if(!t){ t=document.createElement('div'); t.id='vf-toast'; document.body.appendChild(t);
+    t.style.cssText='position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;background:linear-gradient(135deg,#f0b67f,#c8863f);color:#1a140d;font-weight:700;font-size:13.5px;padding:13px 22px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:9000;transition:.3s;pointer-events:none;max-width:80vw;text-align:center';
+  }
+  t.textContent=msg; requestAnimationFrame(()=>{t.style.opacity='1';t.style.transform='translateX(-50%) translateY(0)';});
+  clearTimeout(t._h); t._h=setTimeout(()=>{t.style.opacity='0';t.style.transform='translateX(-50%) translateY(20px)';},3400);
+}
+
+/* ===== suggest a spot ===== */
+const SUGGEST_URL="https://script.google.com/macros/s/AKfycbytQ7cYEJ8G1EOxLr1cMFFBrkI5i-qo-od_3-5IW3TwkanIkBeeFB1ytIMMkNOV1Oq8/exec";
+function openSuggest(){ document.getElementById('vf-suggest').classList.add('show'); setTimeout(()=>{const p=document.getElementById('sgPlace');if(p)p.focus();},50); }
+function closeSuggest(){ document.getElementById('vf-suggest').classList.remove('show'); }
+function submitSuggestion(){
+  const val=id=>{const el=document.getElementById(id);return el?el.value.trim():'';};
+  const place=val('sgPlace');
+  if(!place){ pToast('Add a place name first'); return; }
+  const payload={place,city:val('sgCity'),country:val('sgCountry'),type:val('sgType'),note:val('sgNote'),link:val('sgLink'),contact:val('sgContact'),page:'picker'};
+  if(!SUGGEST_URL){ closeSuggest(); pToast('Suggestions open very soon — thanks! ✦'); return; }
+  fetch(SUGGEST_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)}).catch(()=>{});
+  ['sgPlace','sgCity','sgCountry','sgNote','sgLink','sgContact'].forEach(i=>{const el=document.getElementById(i);if(el)el.value='';});
+  closeSuggest();
+  pToast("Thanks! We'll take a look ✦");
+}
+document.getElementById('suggest-btn').onclick=openSuggest;
+document.addEventListener('keydown',e=>{ if(e.key==='Escape')closeSuggest(); });
+</script>
+<style>
+  #vf-suggest{position:fixed;inset:0;background:rgba(8,6,5,.72);z-index:8000;display:none;align-items:center;justify-content:center;padding:20px}
+  #vf-suggest.show{display:flex}
+  #vf-suggest .box{width:480px;max-width:100%;max-height:90vh;overflow-y:auto;background:linear-gradient(180deg,#221d19,#1a1613);border:1px solid rgba(255,255,255,.12);border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6);padding:26px;position:relative;color:#f3ede4;font-family:Inter,system-ui,sans-serif}
+  #vf-suggest h2{margin:0 0 4px;font-family:"Playfair Display",serif;font-size:23px}
+  #vf-suggest .lede{color:#b3a895;font-size:13px;margin:0 0 16px;line-height:1.5}
+  #vf-suggest .x{position:absolute;top:15px;right:18px;cursor:pointer;color:#b3a895;font-size:22px;line-height:1;border:0;background:none}
+  #vf-suggest label{display:block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#8a7f70;margin:0 0 6px}
+  #vf-suggest .f{margin-bottom:14px}
+  #vf-suggest .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  #vf-suggest input,#vf-suggest select,#vf-suggest textarea{width:100%;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#f3ede4;font-family:inherit;font-size:14px}
+  #vf-suggest textarea{resize:vertical;min-height:60px}
+  #vf-suggest select option{background:#1d1916}
+  #vf-suggest input:focus,#vf-suggest select:focus,#vf-suggest textarea:focus{outline:0;border-color:#e0a458}
+  #vf-suggest .acts{display:flex;gap:11px;margin-top:6px}
+  #vf-suggest .acts button{flex:1;padding:13px;border-radius:11px;font-family:inherit;font-weight:700;font-size:14px;cursor:pointer;border:0}
+  #vf-suggest .ghost{background:rgba(255,255,255,.05);color:#b3a895;border:1px solid rgba(255,255,255,.12)!important}
+  #vf-suggest .go{background:linear-gradient(135deg,#f5c87a,#e0a458);color:#1a140d}
+</style>
+<div id="vf-suggest" role="dialog" aria-modal="true" aria-labelledby="sgTitle">
+  <div class="box">
+    <button class="x" onclick="closeSuggest()" aria-label="Close">&times;</button>
+    <h2 id="sgTitle" class="serif">Suggest a spot</h2>
+    <p class="lede">Know somewhere great we're missing? Tell us — we read every one and add the good ones to the map.</p>
+    <div class="f"><label>Place name *</label><input id="sgPlace" placeholder="e.g. Le Gourmand" autocomplete="off"></div>
+    <div class="g2">
+      <div class="f"><label>City</label><input id="sgCity" placeholder="Toronto" autocomplete="off"></div>
+      <div class="f"><label>Country</label><input id="sgCountry" autocomplete="off"></div>
+    </div>
+    <div class="g2">
+      <div class="f"><label>Kind of place</label><select id="sgType">
+        <option value="food">Food / drink</option><option value="view">View / photo</option>
+        <option value="nature">Nature</option><option value="beach">Beach</option>
+        <option value="city">City / landmark</option><option value="activity">Activity</option>
+        <option value="hotel">Stay</option><option value="other">Other</option>
+      </select></div>
+      <div class="f"><label>Your email (optional)</label><input id="sgContact" type="email" placeholder="if you want a reply" autocomplete="off"></div>
+    </div>
+    <div class="f"><label>Why's it worth it?</label><textarea id="sgNote" placeholder="What makes it special — the dish, the view, the vibe…"></textarea></div>
+    <div class="f"><label>Link (optional)</label><input id="sgLink" placeholder="TikTok / Instagram / Google Maps link" autocomplete="off"></div>
+    <div class="acts">
+      <button class="ghost" onclick="closeSuggest()">Cancel</button>
+      <button class="go" onclick="submitSuggestion()">Send suggestion</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  #vf-welcome{position:fixed;inset:0;background:rgba(8,7,5,.8);z-index:9000;display:none;align-items:center;justify-content:center;padding:20px}
+  #vf-welcome.show{display:flex}
+  #vf-welcome .box{width:460px;max-width:100%;max-height:92vh;overflow-y:auto;background:linear-gradient(180deg,#211c17,#181410);border:1px solid var(--line-2);border-radius:20px;box-shadow:0 24px 70px rgba(0,0,0,.6);padding:30px 26px;text-align:center}
+  #vf-welcome .wmark{width:46px;height:46px;border-radius:13px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:24px;color:#1a140c;background:linear-gradient(150deg,var(--gold),var(--gold-2))}
+  #vf-welcome h2{margin:0 0 9px;font-size:24px;color:var(--ink)}
+  #vf-welcome .lede{margin:0 0 18px;color:var(--ink-2);font-size:14.5px;line-height:1.6}
+  #vf-welcome .steps{display:flex;flex-direction:column;gap:11px;text-align:left;margin:0 0 22px}
+  #vf-welcome .wstep{display:flex;gap:11px;align-items:flex-start;font-size:13.5px;color:var(--ink-2);line-height:1.45}
+  #vf-welcome .wstep b{color:var(--ink)}
+  #vf-welcome .sn{flex:none;width:23px;height:23px;border-radius:50%;background:rgba(228,181,119,.16);color:var(--gold);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+  #vf-welcome .acts{display:flex;flex-direction:column;gap:9px}
+  #vf-welcome .acts button{padding:14px;border-radius:12px;font-family:inherit;font-weight:700;font-size:14.5px;cursor:pointer;border:0}
+  #vf-welcome .go{background:linear-gradient(150deg,var(--gold),var(--gold-2));color:#1a140c}
+  #vf-welcome .ghost{background:transparent;color:var(--ink-2);border:1px solid var(--line-2)!important}
+  @keyframes ebpulse{0%,100%{box-shadow:0 6px 18px -8px rgba(228,181,119,.7),0 0 0 0 rgba(228,181,119,0)}50%{box-shadow:0 6px 18px -8px rgba(228,181,119,.7),0 0 0 7px rgba(228,181,119,.22)}}
+  #explore-btn.hint-pulse{animation:ebpulse 1.9s ease-in-out infinite}
+  @media (prefers-reduced-motion:reduce){#explore-btn.hint-pulse{animation:none}}
+</style>
+<div id="vf-welcome" role="dialog" aria-modal="true" aria-labelledby="vwTitle">
+  <div class="box">
+    <div class="wmark serif">V</div>
+    <h2 id="vwTitle" class="serif">Welcome to Vibe Finder</h2>
+    <p class="lede">Find where to travel next — then explore a map of the real, non-touristy spots worth going for: food, views, the good stuff.</p>
+    <div class="steps">
+      <div class="wstep"><span class="sn">1</span><span>Pick a place — the globe and list rank them by weather, cost, safety and what's on.</span></div>
+      <div class="wstep"><span class="sn">2</span><span>Tap <b>Explore on map</b> to open that place's map of spots.</span></div>
+      <div class="wstep"><span class="sn">3</span><span>Filter by what you're <b>craving</b> or your <b>budget</b>, and go.</span></div>
+    </div>
+    <div class="acts">
+      <button class="go" onclick="closeWelcome(true)">Explore the Toronto map →</button>
+      <button class="ghost" onclick="closeWelcome(false)">Browse all countries</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>
