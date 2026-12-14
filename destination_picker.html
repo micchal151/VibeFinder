@@ -313,6 +313,9 @@
   a.fact .v { display:inline-flex; align-items:center; gap:5px; }
   a.fact .v .ic { color:var(--gold); }
   .adv { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:6px; font:700 9.5px/1 'Inter',sans-serif; letter-spacing:0.3px; margin-left:7px; }
+  .tip-i { color:var(--ink-3); font-size:11px; }
+  .fact[data-tip] { position:relative; cursor:help; }
+  .fact[data-tip]:hover::after, .fact[data-tip]:focus::after { content:attr(data-tip); white-space:pre; position:absolute; right:0; bottom:100%; z-index:50; padding:10px 12px; border-radius:10px; background:var(--surface-3); border:1px solid var(--line-2); box-shadow:var(--shadow); color:var(--ink); font-size:12px; line-height:1.7; text-align:left; }
   .adv-1 { color:var(--sage); background:rgba(143,201,159,0.13); }
   .adv-2 { color:var(--gold); background:var(--gold-soft); }
   .adv-3, .adv-4 { color:var(--clay); background:rgba(224,138,111,0.14); }
@@ -970,6 +973,11 @@ function renderEvents(c){
   if(!ev.length){el.innerHTML='<div class="empty">No notable events this month.</div>';return;}
   el.innerHTML=ev.map((e,i)=>`<div class="row"><span class="ev-idx tnum">${i+1}</span><div class="ev-body"><div class="ev-name">${clean(e.name)}</div><div class="ev-when">${[e.when,e.location].filter(Boolean).join(' · ')}</div></div><span class="pill ${e.impact||'low'}">${(e.impact||'low')}</span></div>`).join('');
 }
+// Hover (or tap) text explaining the Canadian advisory levels
+function safetyTip(level){
+  const L=['Take normal care (safest)','Be extra careful','Avoid non-essential travel','Avoid all travel'];
+  return 'Canada travel advisory levels:&#10;'+L.map((t,i)=>`${i+1} · ${t}${i+1===level?'  ◀':''}`).join('&#10;');
+}
 function renderFacts(c){
   const a=c.advisory||{},f=c.flight||{},w=c.weather||{},rc=c.rest_countries||{};
   const advTxt={1:'Safe',2:'Caution',3:'Avoid non-ess.',4:'Avoid all'};
@@ -981,10 +989,10 @@ function renderFacts(c){
     w.temp_mean!=null&&['Temp · this month',`${Math.round(w.temp_mean)}°C avg`,'#','forecast'],
     f.cash_low!=null&&['Flights · round-trip',`$${f.cash_low}–${f.cash_high}`,flightsUrl(c),'link'],
     f.aeroplan_pts!=null&&['Aeroplan',`${Math.round(f.aeroplan_pts/1000)}k pts`,aeroplanUrl(),'link'],
-    a.level&&['Safety',`Level ${a.level}<span class="adv adv-${a.level}">${advTxt[a.level]||''}</span>`],
+    a.level&&['Safety <span class="tip-i">ⓘ</span>',`Level ${a.level}<span class="adv adv-${a.level}">${advTxt[a.level]||''}</span>`],
   ].filter(Boolean);
   document.getElementById('facts').innerHTML=rows.map(([k,v,href,kind])=>{
-    if(!href)return `<div class="fact"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+    if(!href)return `<div class="fact"${k.startsWith('Safety')?` data-tip="${safetyTip(a.level)}" tabindex="0"`:''}><span class="k">${k}</span><span class="v">${v}</span></div>`;
     if(kind==='forecast')return `<a class="fact" href="#" data-fc="${c.slug}"><span class="k">${k}</span><span class="v">${v} ${svg('ext',12)}</span></a>`;
     return `<a class="fact" href="${href}" target="_blank" rel="noopener"><span class="k">${k}</span><span class="v">${v} ${svg('ext',12)}</span></a>`;
   }).join('');
@@ -1375,7 +1383,7 @@ async function init(){
 /* ===== first-visit welcome (shows once) ===== */
 function maybeWelcome(){
   let seen; try{ seen=localStorage.getItem("vf_welcomed"); }catch(_){}
-  if(!seen) document.getElementById("vf-welcome").classList.add("show");
+  // welcome card replaced by the short tour (tour.js)
   // pulse the "Explore on map" button until the visitor has used it once
   let explored; try{ explored=localStorage.getItem("vf_explored"); }catch(_){}
   const eb=document.getElementById("explore-btn");
@@ -1503,5 +1511,6 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape')closeSuggest(); });
     </div>
   </div>
 </div>
+<script src="tour.js"></script>
 </body>
 </html>
