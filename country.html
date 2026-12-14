@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Country Map — Travel</title>
+<title>Country Map — Where Next</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23e4b577'/><text x='50' y='63' font-family='Arial' font-weight='700' font-size='38' text-anchor='middle' fill='%2314110b'>WNT</text></svg>">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
 <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css" />
 <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.Default.css" />
@@ -72,7 +73,7 @@
   .btn-build:hover{transform:translateY(-1px); box-shadow:0 9px 24px rgba(224,164,88,.5)}
   .brand{display:inline-flex; align-items:center; gap:7px; text-decoration:none; color:var(--text);
     font-family:"Playfair Display",serif; font-weight:800; font-size:19px; letter-spacing:.3px; white-space:nowrap}
-  .brand .bdot{color:var(--amber); font-size:16px}
+  .brand .bdot{background:var(--amber); color:#14110b; font-size:10px; font-weight:700; letter-spacing:1px; padding:3px 6px; border-radius:6px}
   .brand:hover{color:var(--amber2)}
   .btn-suggest{border:1px solid rgba(91,209,201,.4); cursor:pointer; font-family:inherit; font-weight:700; font-size:13px;
     color:var(--cyan); background:rgba(91,209,201,.1); padding:9px 15px; border-radius:11px; transition:.15s; white-space:nowrap}
@@ -493,7 +494,7 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="destination_picker.html" aria-label="Vibe Finder home"><span class="bdot">◍</span> Vibe Finder</a>
+  <a class="brand" href="destination_picker.html" aria-label="Where Next home"><span class="bdot">WNT</span> Where Next</a>
   <a class="back" href="destination_picker.html">&larr; All</a>
   <div class="title"><h1 class="serif" id="cname">Loading…</h1><span class="sub" id="csub"></span></div>
   <div class="spacer"></div>
@@ -1421,7 +1422,7 @@ async function boot(){
   }
   document.getElementById("cname").textContent=DATA.display_name;
   document.getElementById("csub").textContent=`${DATA.counts.total} spots · ${DATA.counts.known} known · ${DATA.counts.tiktok} from TikTok`;
-  document.title=DATA.display_name+" — Travel map";
+  document.title=DATA.display_name+" — Where Next";
   // shareable filter state (?f=&cz=&q=) — read before first render
   const f0=qs.get("f"), cz0=qs.get("cz"), pr0=qs.get("pr"), q0=qs.get("q");
   if(f0) ACTIVE_FILTER=f0;
